@@ -3,3 +3,7 @@ __pycache__/
 .pytest_cache/
 build/
 cnf/
+sim/build/
+sim/obj_dir/
+sim/gen/
+*.vcd
