@@ -32,3 +32,50 @@ Rows produced by `python3 model/run.py --record "..." -- <opts>`.
 
 | experiment | options | solved (avg/seed) | SAT/UNSAT | subset PAR-2 (s) |
 |---|---|---|---|---|
+| baseline v1 | `` | 6.125/9 | 6.125/0 | 153.9 |
+| VSIDS 0.95 | `--decide vsids` | 6.875/9 | 6.875/0 | 123.8 |
+| VSIDS 0.95 + fast BCP | `--decide vsids --fast-bcp` | 7.625/9 | 7.625/0 | 94.7 |
+| VSIDS 0.95 + recursive min | `--decide vsids --minimize recursive` | 6.625/9 | 6.625/0 | 139.0 |
+| VSIDS 0.95 + EMA restarts | `--decide vsids --restart ema` | 7/9 | 7/0 | 121.8 |
+| VSIDS 0.95 + luby 512 | `--decide vsids --luby-unit 512` | 7/9 | 7/0 | 113.3 |
+| VSIDS 0.90 | `--decide vsids --vsids-decay 0.9` | 7.5/9 | 7.5/0 | 99.6 |
+| VSIDS 0.99 | `--decide vsids --vsids-decay 0.99` | 6.375/9 | 6.375/0 | 143.3 |
+| VMTF + fast BCP | `--fast-bcp` | 6.5/9 | 6.5/0 | 134.8 |
+| VSIDS 0.85 | `--decide vsids --vsids-decay 0.85` | 7.375/9 | 7.375/0 | 110.9 |
+| VSIDS 0.80 | `--decide vsids --vsids-decay 0.8` | 6.875/9 | 6.875/0 | 124.2 |
+| VSIDS 0.90 + luby 512 | `--decide vsids --vsids-decay 0.9 --luby-unit 512` | 7.125/9 | 7.125/0 | 117.1 |
+| VSIDS 0.90 + fast BCP | `--decide vsids --vsids-decay 0.9 --fast-bcp` | 7.625/9 | 7.625/0 | 85.8 |
+| VSIDS 0.90 + protect LBD<=2 | `--decide vsids --vsids-decay 0.9 --protect-lbd 2` | 6.25/9 | 6.25/0 | 149.5 |
+| VSIDS 0.90 + target phases, rephase 1000 | `--decide vsids --vsids-decay 0.9 --phase target --rephase 1000` | 5.25/9 | 5.25/0 | 179.6 |
+
+## Candidate subset, recommended configs (19 x 4 shuffles, 200 s)
+
+| experiment | options | solved | SAT/UNSAT | PAR-2 (s) |
+|---|---|---|---|---|
+| VSIDS 0.90 | `--decide vsids --vsids-decay 0.9` | 13.25/19 | 11.25/2 | 327.4 |
+| VSIDS 0.90 + fast BCP | `--decide vsids --vsids-decay 0.9 --fast-bcp` | 13.5/19 | 11.5/2 | 325.6 |
+
+## Candidate subset at the final-round limit (1000 s = 5e10 cycles, unsolved = 2000 s; 19 x 2 shuffles)
+
+| experiment | options | solved | SAT/UNSAT | PAR-2 (s) |
+|---|---|---|---|---|
+| baseline v1 @1000s | `` | 13.5/19 | 11.5/2 | 1625.8 |
+| VSIDS 0.90 @1000s | `--decide vsids --vsids-decay 0.9` | 14.5/19 | 12.5/2 | 1599.1 |
+
+## Conclusions (2026-12-04)
+
+- About 51 of the 70 instances are out of reach for every config (most are hard combinatorial
+  instances, e.g. MRB0-018 is UNSAT with only 45 vars and is still unsolved after 3.5M
+  conflicts). So PAR-2 moves only through about 9 borderline SAT instances. Compare configs on
+  the borderline/candidate tables with several shuffles: the single-run full sweep is mostly noise.
+- BCP takes about 80% of all cycles (about 3500 cycles/conflict, about 70 cycles per
+  propagated literal). The time per conflict is set by BCP speed (and clock).
+- Ranked by gain per hardware effort:
+  1. EVSIDS with decay 0.90 instead of VMTF: borderline 153.9 -> 99.6 s, candidates 333.7 -> 327.4 s,
+     at 1000 s: +1 solved/seed. Needs a binary heap (heap + pos BRAMs) and float-like activities.
+     Decay 0.95: 123.8, 0.85: 110.9, 0.80: 124.2, 0.99: 143.3.
+  2. Faster BCP (2-cycle watch visit, 2 lits/cycle scan, faster bump): 99.6 -> 85.8 s on top of
+     VSIDS (on its own with VMTF: 153.9 -> 134.8). A higher clock helps in the same way.
+  3. No gain or a loss here: learned-clause minimization (local/recursive), EMA restarts, no restarts,
+     Luby unit 512, target phases + rephasing, LBD<=2 protection, a 256K arena, and the
+     EMA/Luby mode switch.
