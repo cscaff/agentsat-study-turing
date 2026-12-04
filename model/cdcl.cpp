@@ -50,6 +50,7 @@ struct Opt {
   double max_cycles = 1e10;
   double wall = 0;             // seconds, 0 = none
   bool verbose = false;
+  unsigned seed = 0;           // !=0: shuffle clause order and literal order (variance estimates)
 };
 Opt O;
 
@@ -632,7 +633,7 @@ static void usage() {
     " --decide vmtf|vsids --vsids-decay D\n"
     " --phase false|saved|target --rephase N\n"
     " --cost k=v,k=v...   --fast-bcp  (preset: visit=2 scan_lit=0.5 bump_var=3 prop_entry=2 move=2)\n"
-    " -v\n");
+    " --seed N (shuffle clauses/literals)  -v\n");
   exit(1);
 }
 
@@ -680,12 +681,19 @@ int main(int argc, char **argv) {
     else if (a == "--rephase") O.rephase = atol(nx().c_str());
     else if (a == "--cost") { string s = nx(); size_t p = 0; while (p <= s.size()) { size_t q = s.find(',', p); if (q == string::npos) q = s.size(); if (q > p) set_cost(s.substr(p, q - p)); p = q + 1; } }
     else if (a == "--fast-bcp") { K.visit = 2; K.scan_lit = 0.5; K.bump_var = 3; K.prop_entry = 2; K.move = 2; }
+    else if (a == "--seed") O.seed = atoi(nx().c_str());
     else if (a == "-v") O.verbose = true;
     else if (a[0] == '-') usage();
     else fn = argv[i];
   }
   if (!fn) usage();
   if (!parse(fn)) return 1;
+  if (O.seed) {  // the model is checked against cnf afterwards, order does not matter
+    uint64_t x = O.seed * 0x9E3779B97F4A7C15ull + 1;
+    auto rnd = [&](size_t n) { x ^= x << 13; x ^= x >> 7; x ^= x << 17; return (size_t)(x % n); };
+    for (size_t i = cnf.size(); i > 1; i--) swap(cnf[i - 1], cnf[rnd(i)]);
+    for (auto &cl : cnf) for (size_t i = cl.size(); i > 1; i--) swap(cl[i - 1], cl[rnd(i)]);
+  }
   auto t0 = chrono::steady_clock::now();
   int r = solve(0);
   double wall = chrono::duration<double>(chrono::steady_clock::now() - t0).count();
