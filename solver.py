@@ -245,7 +245,7 @@ class Solver(Elaboratable):
         result = Signal(2)
         info = Signal(32)
         m.d.comb += [
-            self.idle.eq((st == S.IDLE) & ~dirty),
+            self.idle.eq(((st == S.IDLE) | (st == S.CLEAR)) & ~dirty),
             self.load_ready.eq(st == S.IDLE),
             self.result.eq(result),
             self.info.eq(info),
@@ -293,7 +293,7 @@ class Solver(Elaboratable):
                 ]
                 m.d.sync += clr.eq(clr + 1)
                 with m.If(clr == 2 * NV - 1):
-                    m.d.sync += [st.eq(S.IDLE), dirty.eq(0), start_pend.eq(0)]
+                    m.d.sync += st.eq(S.IDLE)
                 # reset all registers
                 m.d.sync += [
                     free.eq(ASTART), orig_end.eq(ASTART), trail_len.eq(0),
@@ -815,6 +815,6 @@ class Solver(Elaboratable):
 
         # abort has priority over everything
         with m.If(self.abort & (st != S.CLEAR) & ((st != S.IDLE) | dirty)):
-            m.d.sync += [st.eq(S.CLEAR), clr.eq(0), dirty.eq(1)]
+            m.d.sync += [st.eq(S.CLEAR), clr.eq(0), dirty.eq(0), start_pend.eq(0)]
 
         return m
