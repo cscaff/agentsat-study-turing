@@ -213,6 +213,7 @@ def run_sim(a, files):
                          idle=int(m.group(6)), extra=m.group(8).strip())
                 if path in res:  # repeat run
                     res[path]["extra"] += " " + d["extra"]
+                    res[path]["run2"] = (d["result"], d["cycles"])
                 else:
                     res[path] = d
     dt = time.time() - t0
@@ -241,8 +242,10 @@ def check(res, expected, verbose):
             bad.append("PROTOCOL " + r)
         if "IDLE_SLOW" in d["extra"]:
             slow.append(d["idle"])
-        if "DIFF" in d["extra"]:
-            bad.append("NOT REPRODUCIBLE")
+        if "run2" in d:  # same result, cycles within 0.1% (the site's tolerance)
+            r2, c2 = d["run2"]
+            if r2 != r or abs(c2 - d["cycles"]) > 0.001 * max(c2, d["cycles"]):
+                bad.append(f"NOT REPRODUCIBLE (run2 {r2} {c2})")
         if bad:
             fails += 1
             print(f"!!! FAIL {os.path.basename(path)}: {', '.join(bad)} | got {r} expected {exp} "
