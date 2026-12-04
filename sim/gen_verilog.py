@@ -29,6 +29,8 @@ def main():
     # `abort` is a C library name; Verilator mangles it, so the port is called abort_in.
     ports = {("abort_in" if p == "abort" else p): (getattr(dut, p), PortDirection.Input if p in PORTS_IN else PortDirection.Output)
              for p in PORTS_IN + PORTS_OUT}
+    if hasattr(dut, "dbg_st"):
+        ports["dbg_st"] = (dut.dbg_st, PortDirection.Output)
     text = verilog.convert(dut, name=a.name, ports=ports, emit_src=False)
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     tmp = a.out + ".tmp"

@@ -20,6 +20,7 @@ echo "build: $TAG (generating verilog)" >&2
 python3 "$SIM/gen_verilog.py" -o "$B/solver.v" --module "$MODULE" --cls "$CLS"
 TFLAGS=()
 [[ -n "${TRACE:-}" ]] && TFLAGS=(--trace)
+grep -q "output.*dbg_st" "$B/solver.v" && TFLAGS+=(-CFLAGS -DPROF)
 echo "build: verilating" >&2
 verilator --cc --exe --build -j "$(nproc)" -O3 --x-assign fast --x-initial fast --noassert \
   -Wno-fatal -Wno-lint -Wno-style -Wno-UNOPTFLAT "${TFLAGS[@]}" \

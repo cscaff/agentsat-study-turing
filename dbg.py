@@ -36,3 +36,9 @@ class SolverL3W(Solver):
 
 class SolverA4(Solver):
     dbg_a4 = 1
+
+class SolverP(Solver):
+    def __init__(self):
+        super().__init__()
+        from amaranth import Signal
+        self.dbg_st = Signal(8)

@@ -116,6 +116,8 @@ class Solver(Elaboratable):
 
         nvars = Signal(VB)
         m.d.comb += nvars.eq(self.nvars[:VB])
+        if hasattr(self, "dbg_st"):
+            m.d.comb += self.dbg_st.eq(st)
 
         # ---------------- helpers ----------------
         def var(l):

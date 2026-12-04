@@ -103,6 +103,14 @@ static bool read_cnf(const std::string &path, Cnf &c) {
 }
 
 static Vsolver *top;
+#ifdef PROF
+static uint64_t prof[256];
+static void prof_dump() {
+    fprintf(stderr, "PROF");
+    for (int i = 0; i < 256; i++) if (prof[i]) fprintf(stderr, " %d:%llu", i, (unsigned long long)prof[i]);
+    fprintf(stderr, "\n");
+}
+#endif
 static uint64_t total_cycles = 0;
 #if VM_TRACE
 static VerilatedVcdC *tfp = nullptr;
@@ -209,7 +217,10 @@ static Res run(const Cnf &c) {
             r.info = top->info;
             break;
         }
-        if (r.cycles >= max_cycles) { r.result = "TIMEOUT"; return r; }
+        if (r.cycles >= max_cycles) { r.result = "TIMEOUT"; break; }
+#ifdef PROF
+        prof[top->dbg_st & 255]++;
+#endif
         tick();
         r.cycles++;
     }
@@ -323,5 +334,8 @@ int main(int argc, char **argv) {
 #endif
     top->final();
     delete top;
+#ifdef PROF
+    prof_dump();
+#endif
     return rc;
 }
