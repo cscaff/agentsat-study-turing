@@ -18,14 +18,25 @@ Score = PAR-2 x (1 + chip_share); alpha time limit 200 s (penalty 400 s), final 
   LBD histogram → keep half (lowest LBD; ties: delete oldest), compact arena, rebuild all watch lists.
 - Abort → CLEAR state wipes head/val/phase/seen/lvlmark (8192 cycles) then idle. No RNG.
 
+## Versions
+- solver.py = v1 (submitted as submission-1, 50 MHz). 18-bit arena words, ~4100 cycles/conflict.
+- solver2.py = v2: 36-bit arena words, 2-cycle visits, pipelined analysis. ~2200 cycles/conflict, Fmax 72 MHz.
+- solver3.py = v3: 72-bit arena words (W0 = next0,next1,lit0,lit1,short|len/learned/lbd),
+  3-literal original clauses in ONE word (no scan), 1-cycle watch visits. ~1640 cycles/conflict.
+  To submit a version, copy it over solver.py (design.py imports `solver`).
+- Bug history: v1 power-up started in IDLE without CLEAR → ld_c=0 → clause 0 aliased null pointer
+  (bad models on first instance). Fixed: FSM powers up in CLEAR. All versions self-check SAT models
+  (all vars assigned + every original clause satisfied) and answer UNKNOWN if the check fails.
+
 ## Testing
+- sim/README.md: `sim/sim.sh`, `sim/run_tests.py random|bench|files --module solverN --cls Solver`.
+- Profiling: dbg.py variants with `dbg_st` port (e.g. Solver3P) + `sim/prof.py out.txt solver3`.
+- dbg.py also has debug-check variants of v1 (write guards, invariant checks).
 - tests/test_solver_small.py: Amaranth-sim brute-force check on tiny CNFs.
-- sim/: Verilator harness (teammate `infra` building it) — see sim/README.md.
 
 ## Team
-- lead: solver design. infra (teammate): Verilator harness + pysat expected results.
+- lead: hardware. `model` teammate: C++ algorithm model (model/) to rank heuristics by est. PAR-2.
 
 ## Next steps
-1. Verify on random + benchmark instances via Verilator; fix bugs; check Fmax/resources (mrg pnr).
-2. Submit first correct version (submission-1).
-3. Speed: pipelining BCP, faster clock, learned clause minimization, better restarts (glucose EMA).
+1. v3: pnr/Fmax, bench correctness, then submit (copy to solver.py, set clock_hz).
+2. Heuristics per model/RESULTS.md (minimization, restarts, ...). Faster bump/analysis. Clock.
