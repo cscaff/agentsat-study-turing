@@ -1,0 +1,38 @@
+from solver import Solver
+class SolverNR(Solver):
+    dbg_nored = 1
+    reduce_first = 2000000000
+class SolverFR(Solver):
+    reduce_first = 30
+    reduce_inc = 5
+
+class SolverSA(Solver):
+    arena_limit = 2500
+
+class SolverHI(Solver):
+    astart = 32000
+
+class SolverX(Solver):
+    astart = 4
+    arena_limit = 9000
+
+class SolverCK(Solver):
+    dbg_chk = 1
+
+class SolverIV(Solver):
+    dbg_inv = 1
+
+class SolverW(Solver):
+    dbg_w = 1
+
+class SolverSH(Solver):
+    dbg_sh = 1
+
+class SolverL3(Solver):
+    dbg_len3 = 1
+class SolverL3W(Solver):
+    dbg_len3 = 1
+    dbg_w = 1
+
+class SolverA4(Solver):
+    dbg_a4 = 1

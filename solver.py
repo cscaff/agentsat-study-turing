@@ -15,6 +15,7 @@ Summary:
   * unit clauses are stored in the trail during loading and asserted at start.
 """
 
+import os
 from amaranth import Array, Cat, Const, Elaboratable, Module, Mux, Signal, signed, unsigned
 from amaranth.lib.memory import Memory
 
@@ -48,7 +49,7 @@ BT0 BT1 BT_LOOP
 L_0 L_1 POST RS_1
 R_HIST R_HIST2 R_THR R_HEADS R_WALK R_W2 R_COPY R_LNK R_END
 D_0 D_1
-SAT UNSAT GIVEUP REJECT HALT
+DBG0 DBG1 WD0 WD1 IV0 IV1 IV2 IV3 IV4 IV5 FC0 FC1 FC2 FC3 FC4 SAT UNSAT GIVEUP REJECT HALT
 """.split()
 S = type("S", (), {name: i for i, name in enumerate(_STATES)})
 SB = 7
@@ -60,6 +61,10 @@ class Solver(Elaboratable):
     max_vars = MAXV
     max_clauses = 60000
     max_lits = 60000
+    reduce_first = REDUCE_FIRST
+    reduce_inc = REDUCE_INC
+    arena_limit = AS
+    astart = ASTART
 
     def __init__(self):
         # From the shell.
@@ -103,7 +108,9 @@ class Solver(Elaboratable):
         qnr, qnw = mem("qnext", VB, NV)
         str_, stw = mem("stamp", CB, NV)
 
-        st = Signal(SB, init=S.IDLE)
+        if getattr(self, "dbg_sh", 0):
+            shr, shw = mem("shadow", AW, AS)
+        st = Signal(SB, init=S.CLEAR)
         dirty = Signal()
         start_pend = Signal()
 
@@ -132,7 +139,7 @@ class Solver(Elaboratable):
         ovf = Signal()
 
         # loading
-        ld_c = Signal(AB + 1)
+        ld_c = Signal(AB + 1, init=ASTART)
         ld_len = Signal(LENB + 1)
         ld_l0 = Signal(LB)
         ld_l1 = Signal(LB)
@@ -234,8 +241,15 @@ class Solver(Elaboratable):
         n_confl = Signal(CB)
         clr = Signal(VB + 2)
 
+        last_chk = Signal(CB)
+        fc_cnt = Signal(12)
+        iv_a = Signal(AB + 1)
+        iv_len = Signal(LENB)
+        iv_l0 = Signal(LB)
+        iv_l1 = Signal(LB)
+        iv_v0 = Signal(2)
         room_ok = Signal()
-        m.d.comb += room_ok.eq((free + nvars + 8) < AS)
+        m.d.comb += room_ok.eq((free + nvars + 8) < self.arena_limit)
         rs_lim = Signal(CB + LUBY_UNIT_SHIFT)
         m.d.comb += rs_lim.eq(lu_v << LUBY_UNIT_SHIFT)
         must_reduce = Signal()
@@ -296,9 +310,9 @@ class Solver(Elaboratable):
                     m.d.sync += st.eq(S.IDLE)
                 # reset all registers
                 m.d.sync += [
-                    free.eq(ASTART), orig_end.eq(ASTART), trail_len.eq(0),
+                    free.eq(self.astart), orig_end.eq(self.astart), trail_len.eq(0),
                     qhead.eq(0), dl.eq(0), nunits.eq(0), empty.eq(0),
-                    ovf.eq(0), ld_c.eq(ASTART), ld_len.eq(0), result.eq(0),
+                    ovf.eq(0), ld_c.eq(self.astart), ld_len.eq(0), result.eq(0),
                     info.eq(0), lbd_stamp.eq(0), n_confl.eq(0),
                 ]
 
@@ -311,6 +325,8 @@ class Solver(Elaboratable):
                             aw.addr.eq(ld_c + 3 + ld_len), aw.data.eq(dlit),
                             aw.en.eq((ld_c + 3 + ld_len) < AS),
                         ]
+                        if getattr(self, "dbg_sh", 0):
+                            m.d.comb += [shw.addr.eq(ld_c + 3 + ld_len), shw.data.eq(dlit), shw.en.eq(1)]
                         with m.If(((ld_c + 3 + ld_len) >= AS) | (ld_len >= (1 << LENB) - 2)
                                   | (dabs[:VB] == 0) | (dabs[VB:] != 0)):
                             m.d.sync += ovf.eq(1)
@@ -345,7 +361,7 @@ class Solver(Elaboratable):
                             qlast.eq(nvars), search.eq(nvars),
                             search_stamp.eq(nvars), stamp_ctr.eq(nvars),
                             rs_cnt.eq(0), lu_u.eq(1), lu_v.eq(1),
-                            rd_cnt.eq(0), rd_lim.eq(REDUCE_FIRST), nlearned.eq(0),
+                            rd_cnt.eq(0), rd_lim.eq(self.reduce_first), nlearned.eq(0),
                             lbd_stamp.eq(0), n_confl.eq(0),
                         ]
 
@@ -424,6 +440,15 @@ class Solver(Elaboratable):
             with m.Case(S.W_START):
                 with m.If(cur == 0):
                     m.d.sync += st.eq(S.P_NEXT)
+                with m.Elif(int(getattr(self, "dbg_chk", 0))):
+                    m.d.comb += ar.addr.eq(cc + 3 + cs)
+                    m.d.sync += st.eq(S.WD0)
+                with m.Else():
+                    m.d.comb += ar.addr.eq(cc + 1 + cs)
+                    m.d.sync += st.eq(S.W1)
+            with m.Case(S.WD0):
+                with m.If(ar.data != fl):
+                    m.d.sync += [st.eq(S.GIVEUP), info.eq(500)]
                 with m.Else():
                     m.d.comb += ar.addr.eq(cc + 1 + cs)
                     m.d.sync += st.eq(S.W1)
@@ -463,11 +488,14 @@ class Solver(Elaboratable):
                 # new watch literal into slot cs; read head of its list
                 m.d.comb += [
                     aw.addr.eq(cc + 3 + cs), aw.data.eq(fq), aw.en.eq(1),
-                    hr.addr.eq(fq),
+                    hr.addr.eq(fq), ar.addr.eq(cc + 3 + fk),
                 ]
                 m.d.sync += st.eq(S.W_F2)
             with m.Case(S.W_F2):
                 m.d.comb += [aw.addr.eq(cc + 3 + fk), aw.data.eq(fl), aw.en.eq(1)]
+                if getattr(self, "dbg_w", 0):
+                    with m.If(ar.data != fq):
+                        m.d.sync += [st.eq(S.GIVEUP), info.eq(Cat(fk[:8], Const(0xF2, 8), n_confl[:16]))]
                 m.d.sync += [hq.eq(hr.data), st.eq(S.W_F3)]
             with m.Case(S.W_F3):
                 m.d.comb += [
@@ -692,7 +720,9 @@ class Solver(Elaboratable):
                 with m.Else():
                     m.d.sync += st.eq(S.P_NEXT)
             with m.Case(S.RS_1):
-                with m.If(must_reduce):
+                with m.If(must_reduce & int(getattr(self, "dbg_nored", 0))):
+                    m.d.sync += [st.eq(S.GIVEUP), info.eq(77)]
+                with m.Elif(must_reduce):
                     m.d.sync += [ra.eq(orig_end), st.eq(S.R_HIST)]
                     for i in range(16):
                         m.d.sync += hist[i].eq(0)
@@ -724,7 +754,7 @@ class Solver(Elaboratable):
                 m.d.comb += [hw.addr.eq(hi), hw.data.eq(0), hw.en.eq(1)]
                 m.d.sync += hi.eq(hi + 1)
                 with m.If(hi == 2 * nvars + 1):
-                    m.d.sync += [src.eq(ASTART), dst.eq(ASTART), eqdel.eq(0), kept.eq(0),
+                    m.d.sync += [src.eq(self.astart), dst.eq(self.astart), eqdel.eq(0), kept.eq(0),
                                  st.eq(S.R_WALK)]
             with m.Case(S.R_WALK):
                 with m.If(src >= free):
@@ -768,8 +798,8 @@ class Solver(Elaboratable):
                 m.d.sync += [src.eq(src + 3 + rlen), dst.eq(dst + 3 + rlen), st.eq(S.R_WALK)]
             with m.Case(S.R_END):
                 m.d.sync += [free.eq(dst), nlearned.eq(kept), rd_cnt.eq(0),
-                             rd_lim.eq(rd_lim + REDUCE_INC)]
-                with m.If((dst + nvars + 8) >= AS):
+                             rd_lim.eq(rd_lim + self.reduce_inc)]
+                with m.If((dst + nvars + 8) >= self.arena_limit):
                     with m.If(kept == 0):
                         m.d.sync += [st.eq(S.GIVEUP), info.eq(INFO_NOROOM)]
                     with m.Else():
@@ -781,8 +811,10 @@ class Solver(Elaboratable):
 
             # ---------- decide (VMTF) ----------
             with m.Case(S.D_0):
-                with m.If(search == 0):
-                    m.d.sync += st.eq(S.SAT)
+                with m.If(int(getattr(self, "dbg_inv", 0)) & ((n_confl[:8] == 0) | (search == 0)) & (last_chk != n_confl)):
+                    m.d.sync += [last_chk.eq(n_confl), iv_a.eq(self.astart), st.eq(S.IV0)]
+                with m.Elif(search == 0):
+                    m.d.sync += [st.eq(S.DBG0), iq.eq(1)]
                 with m.Else():
                     m.d.comb += [vr.addr.eq(search), qpr.addr.eq(search),
                                  str_.addr.eq(search), phr.addr.eq(search)]
@@ -796,6 +828,74 @@ class Solver(Elaboratable):
                     enqueue(dlit_, dl + 1, 0)
                     m.d.sync += [search_stamp.eq(str_.data), dl.eq(dl + 1), st.eq(S.P_NEXT)]
 
+            with m.Case(S.IV0):
+                with m.If(iv_a >= free):
+                    m.d.sync += st.eq(S.D_0)
+                with m.Else():
+                    m.d.comb += ar.addr.eq(iv_a)
+                    m.d.sync += st.eq(S.IV1)
+            with m.Case(S.IV1):
+                m.d.comb += ar.addr.eq(iv_a + 3)
+                m.d.sync += [iv_len.eq(ar.data[:LENB]), st.eq(S.IV2)]
+            with m.Case(S.IV2):
+                m.d.comb += ar.addr.eq(iv_a + 4)
+                m.d.sync += [iv_l0.eq(ar.data), st.eq(S.IV3)]
+            with m.Case(S.IV3):
+                m.d.comb += vr.addr.eq(var(iv_l0))
+                m.d.sync += [iv_l1.eq(ar.data), st.eq(S.IV4)]
+            with m.Case(S.IV4):
+                m.d.comb += vr.addr.eq(var(iv_l1))
+                m.d.sync += [iv_v0.eq(vr.data), st.eq(S.IV5)]
+            with m.Case(S.IV5):
+                bad = ((lit_false(iv_l0, iv_v0) & ~lit_true(iv_l1, vr.data))
+                       | (lit_false(iv_l1, vr.data) & ~lit_true(iv_l0, iv_v0)))
+                with m.If(bad):
+                    m.d.sync += [st.eq(S.GIVEUP), info.eq(Cat(iv_a[:16], n_confl[:15], Const(1, 1)))]
+                with m.Else():
+                    m.d.sync += [iv_a.eq(iv_a + 3 + iv_len), st.eq(S.IV0)]
+            with m.Case(S.FC0):
+                with m.If(iv_a >= orig_end):
+                    m.d.sync += st.eq(S.SAT)
+                with m.Else():
+                    m.d.comb += ar.addr.eq(iv_a)
+                    m.d.sync += [st.eq(S.FC1), ki.eq(0), iv_v0.eq(0), fc_cnt.eq(fc_cnt + 1)]
+            with m.Case(S.FC1):
+                m.d.sync += [iv_len.eq(ar.data[:LENB]), st.eq(S.FC2)]
+                if getattr(self, "dbg_len3", 0):
+                    with m.If(ar.data != 3):
+                        m.d.sync += [st.eq(S.GIVEUP), info.eq(Cat(iv_a, ar.data[:15]))]
+            with m.Case(S.FC2):
+                with m.If(ki == iv_len):
+                    with m.If(iv_v0[0]):
+                        m.d.sync += [iv_a.eq(iv_a + 3 + iv_len), st.eq(S.FC0)]
+                    with m.Else():
+                        m.d.sync += [st.eq(S.GIVEUP), info.eq(3)]
+                with m.Else():
+                    m.d.comb += ar.addr.eq(iv_a + 3 + ki)
+                    if getattr(self, "dbg_sh", 0):
+                        m.d.comb += shr.addr.eq(iv_a + 3 + ki)
+                    m.d.sync += [st.eq(S.FC3)]
+            with m.Case(S.FC3):
+                if getattr(self, "dbg_sh", 0):
+                    m.d.comb += vr.addr.eq(var(shr.data))
+                    m.d.sync += [iv_l0.eq(shr.data), st.eq(S.FC4)]
+                else:
+                    m.d.comb += vr.addr.eq(var(ar.data))
+                    m.d.sync += [iv_l0.eq(ar.data), st.eq(S.FC4)]
+            with m.Case(S.FC4):
+                with m.If(lit_true(iv_l0, vr.data)):
+                    m.d.sync += iv_v0.eq(1)
+                m.d.sync += [ki.eq(ki + 1), st.eq(S.FC2)]
+            with m.Case(S.DBG0):
+                m.d.comb += vr.addr.eq(iq)
+                m.d.sync += st.eq(S.DBG1)
+            with m.Case(S.DBG1):
+                with m.If(~vr.data[1]):
+                    m.d.sync += [st.eq(S.GIVEUP), info.eq(4)]
+                with m.Elif(iq >= nvars):
+                    m.d.sync += [st.eq(S.FC0), iv_a.eq(self.astart)]
+                with m.Else():
+                    m.d.sync += [iq.eq(iq + 1), st.eq(S.DBG0)]
             # ---------- results ----------
             with m.Case(S.SAT):
                 m.d.comb += self.done.eq(1)
@@ -813,6 +913,18 @@ class Solver(Elaboratable):
             with m.Case(S.HALT):
                 m.d.comb += vr.addr.eq(self.model_addr[:VB] + 1)
 
+        if getattr(self, "dbg_w", 0):
+            okst = [S.W_FOUND, S.W_F2, S.W_F3, S.W_F4, S.LK1, S.LK3, S.R_COPY, S.IDLE, S.LD_HDR]
+            okw = Signal()
+            m.d.comb += okw.eq(0)
+            for o in okst:
+                with m.If(st == o):
+                    m.d.comb += okw.eq(1)
+            with m.If(aw.en & (aw.addr >= self.astart) & (aw.addr < orig_end) & ~okw & (st != S.IDLE)):
+                m.d.sync += [st.eq(S.GIVEUP), info.eq(Cat(st, Const(0, 1), Const(0xEE, 8), n_confl[:16]))]
+        if getattr(self, "dbg_a4", 0):
+            with m.If(aw.en & (aw.addr == self.astart) & (st != S.IDLE) & (st != S.LD_HDR)):
+                m.d.sync += [st.eq(S.GIVEUP), info.eq(Cat(st, Const(0, 1), aw.data[:16], n_confl[:8]))]
         # abort has priority over everything
         with m.If(self.abort & (st != S.CLEAR) & ((st != S.IDLE) | dirty)):
             m.d.sync += [st.eq(S.CLEAR), clr.eq(0), dirty.eq(0), start_pend.eq(0)]
