@@ -42,3 +42,10 @@ class SolverP(Solver):
         super().__init__()
         from amaranth import Signal
         self.dbg_st = Signal(8)
+
+import solver2
+class Solver2P(solver2.Solver):
+    def __init__(self):
+        super().__init__()
+        from amaranth import Signal
+        self.dbg_st = Signal(8)
