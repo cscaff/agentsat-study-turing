@@ -91,3 +91,14 @@ class Solver11T(solver11.Solver):
     resc_shift = 2
     arena_limit = 6000
     reduce_first = 100
+
+import solver12
+class Solver12T(solver12.Solver):
+    resc_at = 3
+    resc_shift = 2
+    arena_limit = 6000
+    reduce_first = 100
+    slice_bits = 7
+class Solver12S(solver12.Solver):
+    slice_bits = 4
+    dbg_sls_only = 1

@@ -1,0 +1,63 @@
+"""solver12: abort in the middle of the SLS occurrence build / a flip, then re-solve:
+result and cycle count must match a fresh run (reproducibility)."""
+import os, sys, random
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from amaranth import Signal
+from amaranth.sim import Simulator
+import solver12
+from dbg import Solver12T
+
+NAMES = {v: k for k, v in vars(solver12.S).items() if not k.startswith('_')}
+
+
+def gen(seed, nv=40, ratio=4.2):
+    rng = random.Random(seed)
+    return nv, [[rng.choice([-1, 1]) * v for v in rng.sample(range(1, nv + 1), 3)]
+                for _ in range(int(nv * ratio))]
+
+
+def session(runs):
+    """runs: list of (nv, cls, abort_state, abort_after) on one DUT; returns [(result, cycles)]"""
+    dut = Solver12T(); dut.dbg_st = Signal(8)
+    out = []
+
+    async def bench(ctx):
+        for nv, cls, ab_state, ab_after in runs:
+            ctx.set(dut.abort, 1)
+            for _ in range(3):
+                await ctx.tick()
+            ctx.set(dut.abort, 0)
+            n = 0
+            while not ctx.get(dut.idle):
+                await ctx.tick(); n += 1
+                assert n < 20000
+            ctx.set(dut.nvars, nv); ctx.set(dut.nclauses, len(cls))
+            for w in [w for c in cls for w in list(c) + [0]]:
+                while not ctx.get(dut.load_ready):
+                    await ctx.tick()
+                ctx.set(dut.load_valid, 1); ctx.set(dut.load_data, w); await ctx.tick()
+                ctx.set(dut.load_valid, 0)
+            ctx.set(dut.start, 1); await ctx.tick(); ctx.set(dut.start, 0)
+            cyc = 0; seen = 0
+            while not ctx.get(dut.done):
+                if ab_state and NAMES[ctx.get(dut.dbg_st)] == ab_state:
+                    seen += 1
+                    if seen == ab_after:
+                        out.append(('aborted', cyc)); break
+                await ctx.tick(); cyc += 1
+                assert cyc < 3_000_000
+            else:
+                out.append((ctx.get(dut.result), cyc))
+
+    sim = Simulator(dut); sim.add_clock(1e-8); sim.add_testbench(bench); sim.run()
+    return out
+
+
+def test_abort_mid_sls():
+    a = gen(5)
+    b = gen(6)
+    ref = session([(*b, None, 0)])[0]
+    for st, k in (("CN2", 3), ("FI", 5), ("YA", 40), ("PW", 7), ("Z0", 100)):
+        r = session([(*a, st, k), (*b, None, 0)])
+        assert r[0][0] == 'aborted', (st, r)
+        assert r[1] == ref, (st, r, ref)
