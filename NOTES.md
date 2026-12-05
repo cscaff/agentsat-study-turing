@@ -47,3 +47,8 @@ Score = PAR-2 x (1 + chip_share); alpha time limit 200 s (penalty 400 s), final 
 1. Submit v7 (copy solver7.py to solver.py; clock 72 MHz). Track results in LOG.md.
 2. Further share cuts: arena size (model sweep pending), merge learnbuf/bumpbuf, LUT trimming.
 3. Keep at least one known-good submission before the deadline (2026-12-09 16:00 UTC).
+
+## 2026-12-05 10:46 note
+- Leaderboard flags submission-4 (v7 @72 MHz) "overclocked: ran at 72 MHz, above the clock that met timing" — site's P&R did not quite meet 72. Ranked anyway, but for the FINAL pick a clock with margin (declare ~1-2 MHz below local Fmax).
+- v8: val word merges seen/phase; v9: no trail_lim (84 local BRAM, 74.6 MHz); v10: reason in trail entry (83 local BRAM, 72.4 MHz). Submission-6 = v9 @74 (entry 11). v10 queued for next window (>12:47 UTC).
+- Tag timing: push tag strictly after last entry `created` + 3h (see /tags detail) else rejected.
