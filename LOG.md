@@ -12,3 +12,4 @@
 - 2026-12-05 13:49 UTC: submission-8 at f49271e: v10 @72 MHz. Entry 16. Result: pending.
 - 2026-12-05 16:00 UTC: submission-8 (entry 16, v10 @72) result: 13/70, PAR-2 329.3, share 0.0962, score 361.0; flagged overclocked again (site Fmax < 72 even though local was 72.77). Submission-4 still best (359.5, rank 1).
 - 2026-12-05 16:50 UTC: submission-9 at 9506645: v11 (EVSIDS decay≈0.9 BRAM heap, replaces VMTF; 82 local BRAM, local Fmax 73.43) @72 MHz. Entry 19. Pre-check: long Verilator bench 1.8G cycles on 11 borderline instances: v11 7/11, v10 7/11 (v11 only: 049, 061; v10 only: 195), no wrong answers; v11 faster on 058/062/7c20, slower on 047/066. Result: pending.
+- 2026-12-05 18:50 UTC: submission-9 (entry 19, v11 EVSIDS @72) result: 14/70, PAR-2 323.4, share 0.0970, score 354.7 — our best, but now RANK 2 (Lovelace v7: 16 solved, 343.5, 52 BRAM; Shannon: 18 solved, 358.0). v11 vs v7: 049 148→18.7 s, 061 31→0.8 s, 052 8→88 s, e234 10→80 s.

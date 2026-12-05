@@ -54,3 +54,8 @@ Score = PAR-2 x (1 + chip_share); alpha time limit 200 s (penalty 400 s), final 
 - Tag timing: push tag strictly after last entry `created` + 3h (see /tags detail) else rejected.
 - PLL: 71 MHz has no ECP5 PLL config from the 12 MHz input (build rejected). Known-good clocks: 50, 68, 72, 74, 75 MHz.
 - solver11 (teammate evsids, fb56d7a): EVSIDS decay≈0.90 with a BRAM binary heap replacing VMTF. Local P&R @72: 12298 LUT / 5274 FF / 82 BRAM / Fmax 73.43 (v10 same flow: 11858 / 5038 / 83 / 72.77). Random 300 + stress pass, 50M-cycle bench ties v10 (6/70). Candidate for the next submission once the long bench is done.
+
+## 2026-12-05 18:50 — key finding: SLS gap
+- Public per-instance table (/data/leaderboard/alpha.json) shows we miss MRB0-009/034/035/036/059, which others solve (034 in 15-55M cycles). These are random 3-SAT (e.g. 320 vars/1120 clauses); MiniSat (software CDCL) did not finish 034/035 in 600 s → other teams use stochastic local search.
+- Quick software probSAT (cb 2.3, /tmp/sls/probsat.c, dev only) flips: 034 ~30K, 035 0.6-6M, 036 23-98M, 009 ~200-400M, 052 2-17K; 059/049 not in 60 s.
+- Plan: solver12 = v11 + hardware SLS engine time-sliced with CDCL (teammate evsids). Expected +~4 solved in alpha.
