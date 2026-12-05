@@ -78,3 +78,9 @@ class Solver9T(solver9.Solver):
     renorm_at = 3000
     arena_limit = 6000
     reduce_first = 100
+
+import solver10
+class Solver10T(solver10.Solver):
+    renorm_at = 3000
+    arena_limit = 6000
+    reduce_first = 100
