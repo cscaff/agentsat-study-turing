@@ -1,4 +1,4 @@
-from solver import Solver
+from solver1 import Solver
 class SolverNR(Solver):
     dbg_nored = 1
     reduce_first = 2000000000
