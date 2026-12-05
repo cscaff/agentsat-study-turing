@@ -18,15 +18,20 @@ Score = PAR-2 x (1 + chip_share); alpha time limit 200 s (penalty 400 s), final 
   LBD histogram → keep half (lowest LBD; ties: delete oldest), compact arena, rebuild all watch lists.
 - Abort → CLEAR state wipes head/val/phase/seen/lvlmark (8192 cycles) then idle. No RNG.
 
-## Versions
-- solver.py = v1 (submitted as submission-1, 50 MHz). 18-bit arena words, ~4100 cycles/conflict.
-- solver2.py = v2: 36-bit arena words, 2-cycle visits, pipelined analysis. ~2200 cycles/conflict, Fmax 72 MHz.
-- solver3.py = v3: 72-bit arena words (W0 = next0,next1,lit0,lit1,short|len/learned/lbd),
-  3-literal original clauses in ONE word (no scan), 1-cycle watch visits. ~1640 cycles/conflict.
-  To submit a version, copy it over solver.py (design.py imports `solver`).
-- Bug history: v1 power-up started in IDLE without CLEAR → ld_c=0 → clause 0 aliased null pointer
-  (bad models on first instance). Fixed: FSM powers up in CLEAR. All versions self-check SAT models
-  (all vars assigned + every original clause satisfied) and answer UNKNOWN if the check fails.
+## Versions (all keep the SAT self-check: model verified in HW, else UNKNOWN)
+- solver1.py = v1 (submission-1, 50 MHz): 11/70, PAR-2 340.
+- solver2.py = v2: 36-bit arena words, 2-cycle visits, pipelined analysis (submission-2, 68 MHz): 12/70,
+  PAR-2 332.7, share 0.169 (116 BRAM), score 388.8, rank 3.
+- solver3.py = v3: 72-bit words, 1-cycle visits — abandoned: pointer chasing over 72 BRAMs limits Fmax ~45 MHz.
+- solver4.py = v4: v2 + Kissat-style sorted bump (64-entry sort array): +8K LUT, not worth the share.
+- solver5.py = v5: v2 with VB=11 (max 2047 vars) + 24K arena (submission-3, 75 MHz) ~78 BRAM.
+- solver6.py = v6: denser layout: 12-bit lits, 3 lits/word, 3-lit originals in 2 words; 20K-word arena.
+- solver7.py = v7: v6 + 16-bit VMTF stamps (renumbered by queue walk at 0xC000) + 8-bit LBD marks. 94 local BRAM
+  (local pnr count ≈ site count + ~25). Fmax 72.
+- KEY INSIGHT: score = PAR-2 × (1+share). PAR-2 is dominated by 400 s (final: 2000 s) penalties, so ~14 BRAM
+  ≈ one solved instance. Shrinking resources is worth more than speed. Speed only matters to flip borderline.
+- Do NOT cap decision levels (breaks completeness for SAT instances needing many decisions).
+- Timing: BRAM-out → logic → BRAM-addr paths dominate; split memories / register outputs help (see solver3 notes).
 
 ## Testing
 - sim/README.md: `sim/sim.sh`, `sim/run_tests.py random|bench|files --module solverN --cls Solver`.
@@ -35,8 +40,10 @@ Score = PAR-2 x (1 + chip_share); alpha time limit 200 s (penalty 400 s), final 
 - tests/test_solver_small.py: Amaranth-sim brute-force check on tiny CNFs.
 
 ## Team
-- lead: hardware. `model` teammate: C++ algorithm model (model/) to rank heuristics by est. PAR-2.
+- lead: hardware. `model` teammate: C++ model of v1/v2 (model/, see model/RESULTS.md): VMTF vs VSIDS,
+  sorted bump; minimization/EMA/phases gave nothing. Only ~19 instances are within reach.
 
 ## Next steps
-1. v3: pnr/Fmax, bench correctness, then submit (copy to solver.py, set clock_hz).
-2. Heuristics per model/RESULTS.md (minimization, restarts, ...). Faster bump/analysis. Clock.
+1. Submit v7 (copy solver7.py to solver.py; clock 72 MHz). Track results in LOG.md.
+2. Further share cuts: arena size (model sweep pending), merge learnbuf/bumpbuf, LUT trimming.
+3. Keep at least one known-good submission before the deadline (2026-12-09 16:00 UTC).
