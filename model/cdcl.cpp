@@ -24,7 +24,7 @@ typedef uint32_t u32;
 // ------------------------------------------------------------------ options
 struct Opt {
   long arena = 65536;          // arena words
-  string layout = "v1";      // capacity accounting: v1 | v2 (36-bit words) | v3 (72-bit words)
+  string layout = "v1";      // capacity accounting: v1 | v2 (36-bit words) | v3 (72-bit words) | v6 (36-bit)
   long cap = 0;                // capacity in layout words (v2/v3)
   int maxvars = 4095;
   int maxlen = 8190;           // LENB=13
@@ -156,6 +156,7 @@ inline bool lfalse(int l) { int v = l >> 1; return asg[v] && valv[v] == (l & 1);
 long used_units = 0;
 inline long csize(long len, bool learned) {
   if (O.layout == "v2") return 2 + (len - 1) / 2;
+  if (O.layout == "v6") return (!learned && len == 3) ? 2 : 2 + len / 3;
   if (O.layout == "v3") return (!learned && len == 3) ? 1 : 1 + (len + 2) / 5;
   return 3 + len;
 }
@@ -558,6 +559,7 @@ int solve(double t0) {
   }
   if ((long)units.size() >= 4095) return 1;
   if (empty) return 20;
+  if (O.layout == "v6" && used_units + 8 > O.cap) return 1;  // originals + 8 words must fit
   freep = orig_end = c;
   // ---- INITQ
   cyc[C_OTHER] += K.init_var * (nvars + 1);

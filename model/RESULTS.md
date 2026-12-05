@@ -154,3 +154,17 @@ Load rejects over all 70 instances (MRB0-131 is always rejected because it has m
   PAR-2 differences (329.9-336.7) come from room-forced reduces moving the search and are within 2-shuffle noise.
 - Smallest arenas that keep the whole solved set: v2 24K words (36-bit) or v3 12K words (72-bit).
   The instances these lose (207/208, resp. 160) were never solved by any config.
+
+## v6 layout arena sweep (36-bit words; 3-lit original = 2 words, else 2 + len//3; v2 costs + VMTF, 70 MHz; 19 candidates x 2 shuffles)
+
+| experiment | options | solved | SAT/UNSAT | PAR-2 (s) |
+|---|---|---|---|---|
+| v6 layout, cap 8192 words, v2 costs + VMTF @70MHz | `--v2 --layout v6 --cap 8192` | 10/19 | 9/1 | 345.9 |
+| v6 layout, cap 12288 words, v2 costs + VMTF @70MHz | `--v2 --layout v6 --cap 12288` | 12.5/19 | 11.5/1 | 335.0 |
+| v6 layout, cap 16384 words, v2 costs + VMTF @70MHz | `--v2 --layout v6 --cap 16384` | 10.5/19 | 9.5/1 | 342.4 |
+| v6 layout, cap 20480 words, v2 costs + VMTF @70MHz | `--v2 --layout v6 --cap 20480` | 12.5/19 | 10.5/2 | 332.3 |
+
+Load rejects over 70 (originals + 8 words must fit): 8K 34 (incl. solvable 100/195/196), 12K 23 (incl. 195/196), 16K 11 (incl. 196;
+195 loads but gives up at its first conflict because there is no room for a max-length learned clause, margin 2 + nvars//3),
+20K 4 (131, 159, 160, 169: never solved). Only 20K keeps the whole solved set. The 12K row gains on 049/059 from frequent room-forced
+reduces, which is within 2-shuffle noise.
