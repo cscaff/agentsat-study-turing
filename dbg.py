@@ -84,3 +84,10 @@ class Solver10T(solver10.Solver):
     renorm_at = 3000
     arena_limit = 6000
     reduce_first = 100
+
+import solver11
+class Solver11T(solver11.Solver):
+    resc_at = 3
+    resc_shift = 2
+    arena_limit = 6000
+    reduce_first = 100

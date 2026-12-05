@@ -2,7 +2,10 @@
 import itertools, random, sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from amaranth.sim import Simulator
-from solver import Solver
+import importlib
+# SOLVER_MODULE / SOLVER_CLS select a variant (default solver.Solver)
+Solver = getattr(importlib.import_module(os.environ.get("SOLVER_MODULE", "solver")),
+                 os.environ.get("SOLVER_CLS", "Solver"))
 
 
 def brute(nv, cls):
