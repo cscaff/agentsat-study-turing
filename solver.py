@@ -1,4 +1,14 @@
-"""Team Turing CDCL SAT solver, v7 = v6 with fewer BRAMs (Amaranth).
+"""Team Turing CDCL SAT solver, v9 = v8 without the trail_lim memory (Amaranth).
+
+v9: backtracking pops trail entries while their level (read from the level
+memory) is above the target level; levels are monotone along the trail.
+
+v8 notes:
+
+v8: val word = {seen[3], phase[2], assigned[1], value[0]} (phase = last value);
+the separate phase and seen memories are gone. Arena 18K words.
+
+v7 notes:
 
 v7: 16-bit VMTF stamps (queue renumbered by a walk when the counter passes
 0xC000), 8-bit LBD level marks, so the stamp and lvlmark memories shrink.
@@ -41,7 +51,7 @@ MAXV = (1 << VB) - 1    # 2047
 NV = 1 << VB
 LB = 12                 # literal width
 AB = 15                 # arena word address bits
-AS = 20480              # arena words of 36 bits (pointers 16 bits)
+AS = 18432              # arena words of 36 bits (pointers 16 bits)
 PB = AB + 1             # watch pointer bits
 AW = 36
 ASTART = 2              # first clause address (0 = null pointer)
@@ -66,7 +76,7 @@ INITQ U_RD U_VAL U_CHK
 P_NEXT P_HEAD P_HEAD2 V0 VA VB VC SCAN M0 M1 M2 M3 NOREP
 A_INIT A_CL A_CL0 A_CL1 A_FEED A_TRAIL A_RS A_DONE A_WR A_WR2
 B_RD B_1 B_2 B_3
-BT0 BT1 BT_LOOP
+BT0 BT_LOOP
 L_0 L_1 POST RS_1 RN0 RN1
 R_HIST R_HIST1 R_HIST2 R_THR R_HEADS R_WALK R_W1 R_W2 R_COPY R_LNK R_END
 D_0 D_1
@@ -121,16 +131,12 @@ class Solver(Elaboratable):
 
         ar, aw = mem("arena", AW, AS)
         hr, hw = mem("head", PB, 2 * NV)
-        vr, vr2, vr3, vw = mem("val", 2, NV, nread=3)
-        phr, phw = mem("phase", 1, NV)
+        vr, vr2, vr3, vw = mem("val", 4, NV, nread=3)
         lvr, lvw = mem("level", VB, NV)
         rsr, rsw = mem("reason", AB, NV)
         tr, tw = mem("trail", LB, NV)
-        tlr, tlw = mem("trail_lim", VB + 1, NV)
-        snr, snw = mem("seen", 1, NV)
         lmr, lmw = mem("lvlmark", 8, NV)
-        bbr, bbw = mem("bumpbuf", VB, NV)
-        lbr, lbw = mem("learnbuf", LB, NV)
+        bbr, bbw = mem("bumpbuf", LB + 1, NV)   # {lower_level_flag, lit}
         qpr, qpw = mem("qprev", VB, NV)
         qnr, qnw = mem("qnext", VB, NV)
         str_, stw = mem("stamp", SWB, NV)
@@ -299,6 +305,11 @@ class Solver(Elaboratable):
         bb_v = Signal()
         bc_v = Signal()
         bc_var = Signal(VB)
+        bstop = Signal()
+        bb_idx = Signal(VB + 1)
+        bc_idx = Signal(VB + 1)
+        bc_lit = Signal(LB)
+        bd_v = Signal()
         # restarts / reduce
         rs_cnt = Signal(CB)
         lu_u = Signal(CB)
@@ -338,7 +349,7 @@ class Solver(Elaboratable):
         fc_lit = Signal(LB)
 
         room_ok = Signal()
-        m.d.comb += room_ok.eq((free + 4 + (nvars >> 1)) < self.arena_limit)
+        m.d.comb += room_ok.eq((free + 176) < self.arena_limit)
         rs_lim = Signal(CB + LUBY_UNIT_SHIFT)
         m.d.comb += rs_lim.eq(lu_v << LUBY_UNIT_SHIFT)
         must_reduce = Signal()
@@ -354,12 +365,12 @@ class Solver(Elaboratable):
             self.model_val.eq(vr.data[0]),
         ]
 
-        for wp in (aw, hw, vw, phw, lvw, rsw, tw, tlw, snw, lmw, bbw, lbw, qpw, qnw, stw):
+        for wp in (aw, hw, vw, lvw, rsw, tw, lmw, bbw, qpw, qnw, stw):
             m.d.comb += wp.en.eq(0)
 
         def enqueue(l, level, reason):
             m.d.comb += [
-                vw.addr.eq(var(l)), vw.data.eq(Cat(~l[0], 1)), vw.en.eq(1),
+                vw.addr.eq(var(l)), vw.data.eq(Cat(~l[0], 1, ~l[0], 0)), vw.en.eq(1),
                 lvw.addr.eq(var(l)), lvw.data.eq(level), lvw.en.eq(1),
                 rsw.addr.eq(var(l)), rsw.data.eq(reason), rsw.en.eq(1),
                 tw.addr.eq(trail_len), tw.data.eq(l), tw.en.eq(1),
@@ -385,8 +396,6 @@ class Solver(Elaboratable):
                 m.d.comb += [
                     hw.addr.eq(clr), hw.data.eq(0), hw.en.eq(1),
                     vw.addr.eq(clr), vw.data.eq(0), vw.en.eq(1),
-                    phw.addr.eq(clr), phw.data.eq(0), phw.en.eq(1),
-                    snw.addr.eq(clr), snw.data.eq(0), snw.en.eq(1),
                     lmw.addr.eq(clr), lmw.data.eq(0), lmw.en.eq(1),
                 ]
                 m.d.sync += clr.eq(clr + 1)
@@ -673,28 +682,27 @@ class Solver(Elaboratable):
                     with m.Else():
                         m.d.sync += [fd_w.eq(fd_w >> 12), fd_k.eq(fd_k - 1)]
                 # --- S2: read seen / level ---
-                m.d.comb += [snr.addr.eq(var(elit)), lvr.addr.eq(var(elit))]
+                m.d.comb += [vr.addr.eq(var(elit)), lvr.addr.eq(var(elit))]
                 m.d.sync += [s3_v.eq(emit & (var(elit) != pvar)), s3_lit.eq(elit)]
                 # --- S3: decide ---
                 s3var = var(s3_lit)
                 fwd_seen = lm_v & (lm_var == s3var)
-                new = s3_v & ~snr.data & ~fwd_seen & (lvr.data != 0)
+                new = s3_v & ~vr.data[3] & ~fwd_seen & (lvr.data != 0)
                 m.d.sync += [lm_v.eq(new), lm_var.eq(s3var)]
                 m.d.sync += [s4_v.eq(0)]
                 with m.If(new):
                     m.d.comb += [
-                        snw.addr.eq(s3var), snw.data.eq(1), snw.en.eq(1),
-                        bbw.addr.eq(nbump), bbw.data.eq(s3var), bbw.en.eq(1),
+                        vw.addr.eq(s3var), vw.data.eq(Cat(s3_lit[0], 1, s3_lit[0], 1)), vw.en.eq(1),
+                        bbw.addr.eq(nbump), bbw.data.eq(Cat(s3_lit, lvr.data != dl)), bbw.en.eq(1),
                     ]
                     m.d.sync += nbump.eq(nbump + 1)
                     with m.If(lvr.data == dl):
                         m.d.sync += counter.eq(counter + 1)
                     with m.Else():
-                        m.d.comb += [lbw.addr.eq(lidx), lbw.data.eq(s3_lit), lbw.en.eq(1),
-                                     lmr.addr.eq(lvr.data)]
+                        m.d.comb += lmr.addr.eq(lvr.data)
                         m.d.sync += [lidx.eq(lidx + 1), s4_v.eq(1), s4_lvl.eq(lvr.data)]
                         with m.If(lvr.data > btl):
-                            m.d.sync += [btl.eq(lvr.data), bt_pos.eq(lidx), bt_lit.eq(s3_lit)]
+                            m.d.sync += [btl.eq(lvr.data), bt_pos.eq(nbump), bt_lit.eq(s3_lit)]
                 # --- S4: LBD ---
                 fwd_lvl = l4_v & (l4_lvl == s4_lvl)
                 newl = s4_v & (lmr.data != lbd_stamp) & ~fwd_lvl
@@ -709,11 +717,11 @@ class Solver(Elaboratable):
                 m.d.comb += tr.addr.eq(ti)
                 m.d.sync += [t1_v.eq(1), t1_idx.eq(ti), ti.eq(ti - 1)]
                 # T1: read seen
-                m.d.comb += snr.addr.eq(var(tr.data))
+                m.d.comb += vr.addr.eq(var(tr.data))
                 m.d.sync += [t2_v.eq(t1_v), t2_idx.eq(t1_idx), t2_lit.eq(tr.data)]
                 # T2: check
-                with m.If(t2_v & snr.data):
-                    m.d.comb += [snw.addr.eq(var(t2_lit)), snw.data.eq(0), snw.en.eq(1)]
+                with m.If(t2_v & vr.data[3]):
+                    m.d.comb += [vw.addr.eq(var(t2_lit)), vw.data.eq(Cat(~t2_lit[0], 1, ~t2_lit[0], 0)), vw.en.eq(1)]
                     m.d.sync += [counter.eq(counter - 1), ti.eq(t2_idx - 1)]
                     with m.If(counter == 1):
                         m.d.sync += [uip.eq(t2_lit ^ 1), st.eq(S.A_DONE)]
@@ -723,24 +731,25 @@ class Solver(Elaboratable):
             with m.Case(S.A_RS):
                 m.d.sync += [cl.eq(rsr.data), st.eq(S.A_CL)]
             with m.Case(S.A_DONE):
-                m.d.sync += [wk.eq(1), wb_v.eq(0), wpn.eq(0), wptr.eq(free + 2),
+                m.d.sync += [wk.eq(0), wb_v.eq(0), wpn.eq(0), wptr.eq(free + 2),
                              nolearn.eq(lidx > MAXLEN), st.eq(S.A_WR)]
             with m.Case(S.A_WR):
                 # read learnbuf[wk], clear seen, pack literals (except bt_pos) into words
                 av = Signal()
-                m.d.comb += [av.eq(wk < lidx), lbr.addr.eq(wk)]
+                m.d.comb += [av.eq(wk < nbump), bbr.addr.eq(wk)]
                 m.d.sync += [wb_v.eq(av), wb_k.eq(wk)]
                 with m.If(av):
                     m.d.sync += wk.eq(wk + 1)
-                with m.If(wb_v):
-                    m.d.comb += [snw.addr.eq(var(lbr.data)), snw.data.eq(0), snw.en.eq(1)]
+                lbd_ = bbr.data[0:LB]
+                with m.If(wb_v & bbr.data[LB]):
+                    m.d.comb += [vw.addr.eq(var(lbd_)), vw.data.eq(Cat(lbd_[0], 1, lbd_[0], 0)), vw.en.eq(1)]
                     with m.If((wb_k != bt_pos) & ~nolearn):
                         with m.If(wpn == 0):
-                            m.d.sync += [wp0.eq(lbr.data), wpn.eq(1)]
+                            m.d.sync += [wp0.eq(lbd_), wpn.eq(1)]
                         with m.Elif(wpn == 1):
-                            m.d.sync += [wp1.eq(lbr.data), wpn.eq(2)]
+                            m.d.sync += [wp1.eq(lbd_), wpn.eq(2)]
                         with m.Else():
-                            awrite(wptr, Cat(wp0, wp1, lbr.data))
+                            awrite(wptr, Cat(wp0, wp1, lbd_))
                             m.d.sync += [wpn.eq(0), wptr.eq(wptr + 1)]
                 with m.If(~av & ~wb_v):
                     m.d.sync += st.eq(S.A_WR2)
@@ -763,10 +772,11 @@ class Solver(Elaboratable):
                     m.d.comb += bbr.addr.eq(bi)
                     m.d.sync += [bi.eq(bi + 1), st.eq(S.B_1)]
             with m.Case(S.B_1):
-                m.d.comb += [qpr.addr.eq(bbr.data), qnr.addr.eq(bbr.data), bbr.addr.eq(bi)]
-                m.d.sync += bu.eq(bbr.data)
-                with m.If(bbr.data == qlast):
-                    m.d.comb += [stw.addr.eq(bbr.data), stw.data.eq(stamp_ctr + 1), stw.en.eq(1)]
+                bvar = bbr.data[1:LB]
+                m.d.comb += [qpr.addr.eq(bvar), qnr.addr.eq(bvar), bbr.addr.eq(bi)]
+                m.d.sync += bu.eq(bvar)
+                with m.If(bvar == qlast):
+                    m.d.comb += [stw.addr.eq(bvar), stw.data.eq(stamp_ctr + 1), stw.en.eq(1)]
                     m.d.sync += [stamp_ctr.eq(stamp_ctr + 1), st.eq(S.B_RD)]
                 with m.Else():
                     m.d.sync += st.eq(S.B_2)
@@ -788,27 +798,32 @@ class Solver(Elaboratable):
                 with m.If(dl == btl):
                     m.d.sync += st.eq(bt_ret)
                 with m.Else():
-                    m.d.comb += tlr.addr.eq(btl + 1)
-                    m.d.sync += st.eq(S.BT1)
-            with m.Case(S.BT1):
-                m.d.sync += [tpos.eq(tlr.data), bn.eq(trail_len - tlr.data),
-                             bti.eq(trail_len - 1), bb_v.eq(0), bc_v.eq(0), st.eq(S.BT_LOOP)]
+                    m.d.sync += [bti.eq(trail_len - 1), bn.eq(trail_len), tpos.eq(0), bstop.eq(0),
+                                 bb_v.eq(0), bc_v.eq(0), bd_v.eq(0), st.eq(S.BT_LOOP)]
             with m.Case(S.BT_LOOP):
+                # A: read trail[bti]
                 bav = Signal()
-                m.d.comb += [bav.eq(bn != 0), tr.addr.eq(bti)]
-                m.d.sync += bb_v.eq(bav)
+                m.d.comb += [bav.eq((bn != 0) & ~bstop), tr.addr.eq(bti)]
+                m.d.sync += [bb_v.eq(bav), bb_idx.eq(bti)]
                 with m.If(bav):
                     m.d.sync += [bti.eq(bti - 1), bn.eq(bn - 1)]
-                with m.If(bb_v):
-                    m.d.comb += [
-                        vw.addr.eq(var(tr.data)), vw.data.eq(0), vw.en.eq(1),
-                        phw.addr.eq(var(tr.data)), phw.data.eq(~tr.data[0]), phw.en.eq(1),
-                    ]
-                m.d.comb += str_.addr.eq(var(tr.data))
-                m.d.sync += [bc_v.eq(bb_v), bc_var.eq(var(tr.data))]
-                with m.If(bc_v & (str_.data > search_stamp)):
+                # B: read level of that variable
+                m.d.comb += lvr.addr.eq(var(tr.data))
+                m.d.sync += [bc_v.eq(bb_v), bc_lit.eq(tr.data), bc_idx.eq(bb_idx)]
+                # C: pop if above the target level, else stop here
+                m.d.comb += [vw.addr.eq(var(bc_lit)), vw.data.eq(Cat(0, 0, ~bc_lit[0], 0)),
+                             str_.addr.eq(var(bc_lit))]
+                m.d.sync += [bd_v.eq(0), bc_var.eq(var(bc_lit))]
+                with m.If(bc_v & ~bstop):
+                    with m.If(lvr.data > btl):
+                        m.d.comb += vw.en.eq(1)
+                        m.d.sync += bd_v.eq(1)
+                    with m.Else():
+                        m.d.sync += [bstop.eq(1), tpos.eq(bc_idx + 1)]
+                # D: VMTF search pointer update
+                with m.If(bd_v & (str_.data > search_stamp)):
                     m.d.sync += [search.eq(bc_var), search_stamp.eq(str_.data)]
-                with m.If(~bav & ~bb_v & ~bc_v):
+                with m.If(~bav & ~bb_v & ~bc_v & ~bd_v):
                     m.d.sync += [trail_len.eq(tpos), qhead.eq(tpos), dl.eq(btl), st.eq(bt_ret)]
 
             # ---------------- learn ----------------
@@ -931,7 +946,7 @@ class Solver(Elaboratable):
             with m.Case(S.R_END):
                 m.d.sync += [free.eq(dst), nlearned.eq(kept), rd_cnt.eq(0),
                              rd_lim.eq(rd_lim + self.reduce_inc)]
-                with m.If((dst + 4 + (nvars >> 1)) >= self.arena_limit):
+                with m.If((dst + 176) >= self.arena_limit):
                     with m.If(kept == 0):
                         m.d.sync += [st.eq(S.GIVEUP), info.eq(INFO_NOROOM)]
                     with m.Else():
@@ -947,14 +962,13 @@ class Solver(Elaboratable):
                     m.d.sync += [st.eq(S.K_0), iq.eq(1)]
                 with m.Else():
                     m.d.comb += [vr.addr.eq(search), qpr.addr.eq(search),
-                                 str_.addr.eq(search), phr.addr.eq(search)]
+                                 str_.addr.eq(search)]
                     m.d.sync += st.eq(S.D_1)
             with m.Case(S.D_1):
                 with m.If(vr.data[1]):
                     m.d.sync += [search.eq(qpr.data), st.eq(S.D_0)]
                 with m.Else():
-                    dlit_ = Cat(~phr.data[0], search)
-                    m.d.comb += [tlw.addr.eq(dl + 1), tlw.data.eq(trail_len), tlw.en.eq(1)]
+                    dlit_ = Cat(~vr.data[2], search)
                     enqueue(dlit_, dl + 1, 0)
                     m.d.sync += [search_stamp.eq(str_.data), dl.eq(dl + 1), st.eq(S.P_NEXT)]
 
