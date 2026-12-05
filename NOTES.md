@@ -53,3 +53,4 @@ Score = PAR-2 x (1 + chip_share); alpha time limit 200 s (penalty 400 s), final 
 - v8: val word merges seen/phase; v9: no trail_lim (84 local BRAM, 74.6 MHz); v10: reason in trail entry (83 local BRAM, 72.4 MHz). Submission-6 = v9 @74 (entry 11). v10 queued for next window (>12:47 UTC).
 - Tag timing: push tag strictly after last entry `created` + 3h (see /tags detail) else rejected.
 - PLL: 71 MHz has no ECP5 PLL config from the 12 MHz input (build rejected). Known-good clocks: 50, 68, 72, 74, 75 MHz.
+- solver11 (teammate evsids, fb56d7a): EVSIDS decay≈0.90 with a BRAM binary heap replacing VMTF. Local P&R @72: 12298 LUT / 5274 FF / 82 BRAM / Fmax 73.43 (v10 same flow: 11858 / 5038 / 83 / 72.77). Random 300 + stress pass, 50M-cycle bench ties v10 (6/70). Candidate for the next submission once the long bench is done.
