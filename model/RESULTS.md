@@ -129,3 +129,28 @@ Sorted bump at 1000 s (19 x 2):
   VMTF 133.2 / 330.5 / 13.5; VSIDS 0.90 97.9 / 328.3 / 15; VMTF sorted bump (merge-sort cost 2 cyc/var/level)
   102.6 / 327.9 / 14.5 (91.5 / 325.9 if the sort is free); VMTF bump learned-clause vars only 139.1 / 334.1 (worse).
 - VMTF with bumps sorted by old stamp (Kissat-style) gets within noise of VSIDS, with no heap and no activities.
+
+## Arena capacity sweep (v2 costs + VMTF, 70 MHz; 19 candidates x 2 shuffles; full-set PAR-2 estimate; load rejects in the text below)
+
+| experiment | options | solved | SAT/UNSAT | PAR-2 (s) |
+|---|---|---|---|---|
+| v2 layout, cap 8192 words, v2 costs + VMTF @70MHz | `--v2 --layout v2 --cap 8192` | 9.5/19 | 8.5/1 | 349.1 |
+| v2 layout, cap 12288 words, v2 costs + VMTF @70MHz | `--v2 --layout v2 --cap 12288` | 10.5/19 | 9.5/1 | 344.3 |
+| v2 layout, cap 16384 words, v2 costs + VMTF @70MHz | `--v2 --layout v2 --cap 16384` | 10/19 | 9/1 | 345.6 |
+| v2 layout, cap 24576 words, v2 costs + VMTF @70MHz | `--v2 --layout v2 --cap 24576` | 13/19 | 11/2 | 330.5 |
+| v2 layout, cap 32768 words, v2 costs + VMTF @70MHz | `--v2 --layout v2 --cap 32768` | 13/19 | 11/2 | 329.9 |
+| v3 layout, cap 4096 words, v2 costs + VMTF @70MHz | `--v2 --layout v3 --cap 4096` | 11/19 | 10/1 | 341.1 |
+| v3 layout, cap 6144 words, v2 costs + VMTF @70MHz | `--v2 --layout v3 --cap 6144` | 10/19 | 9/1 | 345.5 |
+| v3 layout, cap 8192 words, v2 costs + VMTF @70MHz | `--v2 --layout v3 --cap 8192` | 10.5/19 | 9.5/1 | 341.4 |
+| v3 layout, cap 12288 words, v2 costs + VMTF @70MHz | `--v2 --layout v3 --cap 12288` | 12.5/19 | 10.5/2 | 333.6 |
+| v3 layout, cap 16384 words, v2 costs + VMTF @70MHz | `--v2 --layout v3 --cap 16384` | 11.5/19 | 9.5/2 | 336.7 |
+
+Load rejects over all 70 instances (MRB0-131 is always rejected because it has more than 4095 vars):
+- v2 8K: 39 rejected, including the solvable MRB0-100/102/195/196. v2 12K: 26 (incl. 100/195/196). v2 16K: 23 (incl. 100/195/196).
+  v2 24K: 4 (131, 159, 207, 208). v2 32K: 2 (131, 159).
+- v3 4K: 34 rejected (incl. 100/195/196). v3 6K: 24 (incl. 195/196). v3 8K: 15 (incl. 195/196). v3 12K: 3 (131, 159, 160).
+  v3 16K: 2 (131, 159).
+- No run gave up for lack of room (GIVEUP) at any capacity. Among the configs that reject no candidate (v2 24K/32K, v3 12K/16K),
+  PAR-2 differences (329.9-336.7) come from room-forced reduces moving the search and are within 2-shuffle noise.
+- Smallest arenas that keep the whole solved set: v2 24K words (36-bit) or v3 12K words (72-bit).
+  The instances these lose (207/208, resp. 160) were never solved by any config.

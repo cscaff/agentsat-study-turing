@@ -24,6 +24,8 @@ typedef uint32_t u32;
 // ------------------------------------------------------------------ options
 struct Opt {
   long arena = 65536;          // arena words
+  string layout = "v1";      // capacity accounting: v1 | v2 (36-bit words) | v3 (72-bit words)
+  long cap = 0;                // capacity in layout words (v2/v3)
   int maxvars = 4095;
   int maxlen = 8190;           // LENB=13
   // restarts
@@ -149,7 +151,19 @@ inline u32 hlbd(u32 h) { return (h >> 13) & 15; }
 inline int var(int l) { return l >> 1; }
 inline bool ltrue(int l) { int v = l >> 1; return asg[v] && valv[v] == !(l & 1); }
 inline bool lfalse(int l) { int v = l >> 1; return asg[v] && valv[v] == (l & 1); }
-inline bool room_ok() { return (long)freep + nvars + 8 < O.arena; }
+// Capacity accounting. layout v1 (default): the 18-bit arena itself (3+len words per clause).
+// layout v2/v3: capacity --cap in that layout's words; the internal arena is just made large.
+long used_units = 0;
+inline long csize(long len, bool learned) {
+  if (O.layout == "v2") return 2 + (len - 1) / 2;
+  if (O.layout == "v3") return (!learned && len == 3) ? 1 : 1 + (len + 2) / 5;
+  return 3 + len;
+}
+inline bool fits(long extra) {   // room for `extra` more units plus a max-size learned clause
+  if (O.layout == "v1") return (long)freep + extra + nvars + 8 < O.arena;
+  return used_units + extra + csize(nvars, true) < O.cap;
+}
+inline bool room_ok() { return fits(0); }
 
 inline void enqueue(int l, int lvl, u32 r) {
   int v = l >> 1;
@@ -459,7 +473,7 @@ bool reduce() {
     }
     cyc[C_RED] += K.red_head * (2 * nvars + 2);
     fill(head.begin(), head.end(), 0);
-    u32 src = 4, dst = 4; long eqdel = 0, kept = 0, ndel = 0;
+    u32 src = 4, dst = 4; long nunits_kept = 0, eqdel = 0, kept = 0, ndel = 0;
     while (src < freep) {
       cyc[C_RED] += K.red_walk;
       u32 h = A[src], hl = hlen(h), hb = hlbd(h);
@@ -470,14 +484,15 @@ bool reduce() {
       if (iseq && eqdel < quota) eqdel++;
       if (dele) { ndel++; src += 3 + hl; continue; }
       if (lrn) kept++;
+      nunits_kept += csize(hl, lrn);
       u32 cpn = (src == dst) ? 2 : hl;
       cyc[C_RED] += K.red_copy_fix + K.red_copy_lit * cpn + K.red_link;
       if (src != dst) { for (u32 j = 0; j < hl; j++) A[dst + 3 + j] = A[src + 3 + j]; A[dst] = h; }
       link(dst);
       src += 3 + hl; dst += 3 + hl;
     }
-    freep = dst; nlearned = kept; rd_cnt = 0; rd_lim += O.reduce_inc;
-    if ((long)dst + nvars + 8 >= O.arena) {
+    freep = dst; nlearned = kept; rd_cnt = 0; rd_lim += O.reduce_inc; used_units = nunits_kept;
+    if (!room_ok()) {
       if (kept == 0 || ndel == 0) return false;
       continue;
     }
@@ -519,7 +534,9 @@ int solve(double t0) {
   // ---- load (into arena), mirrors IDLE/LD_* (no dedup, no tautology removal)
   if (nvars > O.maxvars) return 1;
   int nlit = 2 * nvars + 2;
+  if (O.layout != "v1") O.arena = 1 << 22;
   A.assign(O.arena + 16, 0);
+  used_units = 0;
   head.assign(nlit, 0);
   asg.assign(nvars + 1, 0); valv = asg; phase = asg; tphase.assign(nvars + 1, 2); bphase = asg; seen = asg;
   level.assign(nvars + 1, 0); reason.assign(nvars + 1, 0);
@@ -530,10 +547,12 @@ int solve(double t0) {
   bool empty = false;
   for (auto &cl : cnf) {
     if (cl.empty()) { empty = true; continue; }
-    if ((long)c + 3 + (long)cl.size() >= O.arena || (long)cl.size() > O.maxlen) return 1;
+    if ((long)cl.size() > O.maxlen) return 1;
+    if (cl.size() >= 2 && (O.layout == "v1" ? (long)c + 3 + (long)cl.size() >= O.arena : used_units + csize(cl.size(), false) > O.cap)) return 1;
     if (cl.size() == 1) { int x = cl[0]; units.push_back(2 * abs(x) + (x < 0)); continue; }
     for (size_t i = 0; i < cl.size(); i++) { int x = cl[i]; A[c + 3 + i] = 2 * abs(x) + (x < 0); }
     A[c] = cl.size();
+    used_units += csize(cl.size(), false);
     link(c);
     c += 3 + cl.size();
   }
@@ -579,7 +598,7 @@ int solve(double t0) {
         link(cc);
         cyc[C_LEARN] += K.link;
         enqueue(lits[0], dl, cc);
-        freep += 3 + lits.size(); nlearned++;
+        freep += 3 + lits.size(); nlearned++; used_units += csize(lits.size(), true);
       }
       // POST
       cyc[C_LEARN] += K.post;
@@ -635,7 +654,7 @@ int solve(double t0) {
 static void usage() {
   fprintf(stderr,
     "usage: cdcl [opts] file.cnf\n"
-    " --max-cycles N  --wall SEC  --arena WORDS  --maxvars N\n"
+    " --max-cycles N  --wall SEC  --arena WORDS  --layout v1|v2|v3 --cap N  --maxvars N\n"
     " --restart luby|ema|none|switch  --luby-unit N  --ema-fast A --ema-slow A --ema-margin M --ema-min N\n"
     "   --switch-first N --switch-mult X --stable-unit N\n"
     " --minimize none|local|recursive\n"
@@ -669,6 +688,8 @@ int main(int argc, char **argv) {
     auto nx = [&]() -> string { if (i + 1 >= argc) usage(); return argv[++i]; };
     if (a == "--max-cycles") O.max_cycles = atof(nx().c_str());
     else if (a == "--wall") O.wall = atof(nx().c_str());
+    else if (a == "--layout") O.layout = nx();
+    else if (a == "--cap") O.cap = atol(nx().c_str());
     else if (a == "--arena") O.arena = atol(nx().c_str());
     else if (a == "--maxvars") O.maxvars = atoi(nx().c_str());
     else if (a == "--restart") O.restart = nx();
