@@ -1,4 +1,9 @@
-"""Team Turing CDCL SAT solver, v2 datapath (Amaranth).
+"""Team Turing CDCL SAT solver, v5 = v2 datapath with smaller memories (Amaranth).
+
+v5: max 2047 variables (per-variable memories 2048 deep) and a 24K-word arena,
+to cut BRAM use (chip share multiplies the score).
+
+v2 notes:
 
 Differences from v1 (solver.py):
   * the clause arena has 36-bit words (BRAM 512x36), 2 literals per word:
@@ -18,12 +23,12 @@ self-check) follows v1.
 from amaranth import Array, Cat, Const, Elaboratable, Module, Mux, Signal, signed, unsigned
 from amaranth.lib.memory import Memory
 
-VB = 12                 # variable index bits
-MAXV = (1 << VB) - 1    # 4095
+VB = 11                 # variable index bits
+MAXV = (1 << VB) - 1    # 2047
 NV = 1 << VB
-LB = VB + 1             # literal bits (13)
+LB = 13                 # literal field width in arena words (fixed by the layout)
 AB = 15                 # arena word address bits
-AS = 1 << AB            # 32768 words of 36 bits
+AS = 24576              # arena words of 36 bits (pointers still 16 bits)
 PB = AB + 1             # watch pointer bits
 AW = 36
 ASTART = 2              # first clause address (0 = null pointer)
