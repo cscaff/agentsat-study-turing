@@ -62,3 +62,7 @@ class Solver6SA(solver6.Solver):
     arena_limit = 3000
     reduce_first = 50
     reduce_inc = 10
+
+import solver7
+class Solver7T(solver7.Solver):
+    renorm_at = 3000
