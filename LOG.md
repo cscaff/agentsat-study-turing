@@ -11,3 +11,4 @@
 - 2026-12-05 13:48 UTC: submission-7 (entry 14) REJECTED at build: "No PLL config found (ClkIn=12.00MHz, ClkOut1=71.00MHz)". Not counted. Lesson: only use clocks known to have a PLL config (50, 68, 72, 74, 75 worked) or check locally with mrg pnr.
 - 2026-12-05 13:49 UTC: submission-8 at f49271e: v10 @72 MHz. Entry 16. Result: pending.
 - 2026-12-05 16:00 UTC: submission-8 (entry 16, v10 @72) result: 13/70, PAR-2 329.3, share 0.0962, score 361.0; flagged overclocked again (site Fmax < 72 even though local was 72.77). Submission-4 still best (359.5, rank 1).
+- 2026-12-05 16:50 UTC: submission-9 at 9506645: v11 (EVSIDS decay≈0.9 BRAM heap, replaces VMTF; 82 local BRAM, local Fmax 73.43) @72 MHz. Entry 19. Pre-check: long Verilator bench 1.8G cycles on 11 borderline instances: v11 7/11, v10 7/11 (v11 only: 049, 061; v10 only: 195), no wrong answers; v11 faster on 058/062/7c20, slower on 047/066. Result: pending.
