@@ -56,3 +56,9 @@ class Solver3P(solver3.Solver):
         super().__init__()
         from amaranth import Signal
         self.dbg_st = Signal(8)
+
+import solver6
+class Solver6SA(solver6.Solver):
+    arena_limit = 3000
+    reduce_first = 50
+    reduce_inc = 10
