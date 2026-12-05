@@ -340,7 +340,7 @@ class Solver(Elaboratable):
         fc_lit = Signal(LB)
 
         room_ok = Signal()
-        m.d.comb += room_ok.eq((free + 4 + (nvars >> 1)) < self.arena_limit)
+        m.d.comb += room_ok.eq((free + 176) < self.arena_limit)
         rs_lim = Signal(CB + LUBY_UNIT_SHIFT)
         m.d.comb += rs_lim.eq(lu_v << LUBY_UNIT_SHIFT)
         must_reduce = Signal()
@@ -931,7 +931,7 @@ class Solver(Elaboratable):
             with m.Case(S.R_END):
                 m.d.sync += [free.eq(dst), nlearned.eq(kept), rd_cnt.eq(0),
                              rd_lim.eq(rd_lim + self.reduce_inc)]
-                with m.If((dst + 4 + (nvars >> 1)) >= self.arena_limit):
+                with m.If((dst + 176) >= self.arena_limit):
                     with m.If(kept == 0):
                         m.d.sync += [st.eq(S.GIVEUP), info.eq(INFO_NOROOM)]
                     with m.Else():
