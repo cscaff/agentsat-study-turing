@@ -4,7 +4,7 @@ yaml_version: 1
 project:
   title: "Team Turing solver"
   author: "Team Turing"
-  description: "CDCL solver (v10: dense 36-bit arena, reason in trail, 2047 vars, 18K words, minimal BRAM): two-watched-literal linked lists in BRAM, 1UIP learning, VMTF decisions, Luby restarts, LBD clause-DB reduction."
+  description: "CDCL solver (v11: EVSIDS heap decisions, dense 36-bit arena, reason in trail, 2047 vars, 18K words, minimal BRAM): two-watched-literal linked lists in BRAM, 1UIP learning, Luby restarts, LBD clause-DB reduction."
   language: amaranth          # amaranth | verilog
   clock_hz: 72000000          # your design clock, in Hz
   # include_dirs: []          # Verilog only: relative include directories

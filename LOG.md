@@ -10,3 +10,4 @@
 - 2026-12-05 12:47 UTC: submission-7 at a6eea3b: v10 (reason stored in trail entry, −1 BRAM vs v9; same search as v9) declared 71 MHz (local Fmax 72.4, margin to avoid 'overclocked'). Entry 14. Result: pending. Next window > 15:48 UTC.
 - 2026-12-05 13:48 UTC: submission-7 (entry 14) REJECTED at build: "No PLL config found (ClkIn=12.00MHz, ClkOut1=71.00MHz)". Not counted. Lesson: only use clocks known to have a PLL config (50, 68, 72, 74, 75 worked) or check locally with mrg pnr.
 - 2026-12-05 13:49 UTC: submission-8 at f49271e: v10 @72 MHz. Entry 16. Result: pending.
+- 2026-12-05 16:00 UTC: submission-8 (entry 16, v10 @72) result: 13/70, PAR-2 329.3, share 0.0962, score 361.0; flagged overclocked again (site Fmax < 72 even though local was 72.77). Submission-4 still best (359.5, rank 1).
