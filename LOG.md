@@ -1,4 +1,4 @@
 # Log
 
 - 2026-12-04 ~16:00 UTC: session start, template only. Wrote CDCL solver v1, small sim tests pass.
-- 2026-12-04T17:30Z: submission-1 at 8a7aa4b: CDCL v1 @50MHz (power-up fix, SAT self-check). Result: pending.
+- 2026-12-04T17:30Z: submission-1 at 8a7aa4b: CDCL v1 @50MHz (power-up fix, SAT self-check). Result (entry 2): 11/70 solved (9 SAT, 2 UNSAT), 57 timeouts, 1 skipped (16K vars), 1 rejected (arena overflow), no wrong answers; est. PAR-2 ~340 s. BRAM 111, LUT 7028, FF 2250. Leaders on 2026-12-05 00:00: Lovelace 12 solved PAR-2 338.8 (70 MHz, share 0.09), Shannon 12 solved 332.2.
