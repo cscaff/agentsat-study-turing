@@ -43,6 +43,7 @@ struct Opt {
   // decision
   string decide = "vmtf";      // vmtf | vsids
   double vsids_decay = 0.95;
+  string bump = "all";        // VMTF bump set/order: all (v1, seen order) | learned | sorted (by old stamp)
   // phases
   string phase = "saved";      // false | saved | target
   long rephase = 0;            // rephase interval (conflicts, arithmetic growth); 0 = off
@@ -66,7 +67,10 @@ struct Cost {
   double an_trail = 3, an_resolve = 1, an_fin = 4, an_fin_lit = 1;
   double min_clause = 2, min_lit = 3, lbd_lit = 2;
   double bump_var = 5, bump_last = 2, bump_fix = 1;
-  double vsids_bump = 4, heap_step = 3;
+  // VSIDS: binary heap in BRAM; each sift op costs (levels moved + 1) * per-level cost
+  double sort_lvl = 0;     // sorted VMTF bump: cycles per var per log2(n) merge level
+  double vsids_bump = 3, heap_up = 3, heap_down = 5;
+  double visit_true = -1;   // watch visit when the other watch is true (-1: = visit)
   double bt_fix = 1, bt_loop_fix = 4, bt_var = 1;
   double learn = 1, link = 5, post = 1, rs = 1;
   double dec_step = 2, dec_fix = 1;
@@ -160,8 +164,9 @@ void heap_up(int i) {
   while (i > 0) {
     int p = (i - 1) >> 1;
     if (!hless(v, heap[p])) break;
-    heap[i] = heap[p]; hpos[heap[i]] = i; i = p; cyc[C_BUMP] += K.heap_step;
+    heap[i] = heap[p]; hpos[heap[i]] = i; i = p; cyc[C_BUMP] += K.heap_up;
   }
+  cyc[C_BUMP] += K.heap_up;
   heap[i] = v; hpos[v] = i;
 }
 void heap_down(int i) {
@@ -171,8 +176,9 @@ void heap_down(int i) {
     if (c >= n) break;
     if (c + 1 < n && hless(heap[c + 1], heap[c])) c++;
     if (!hless(heap[c], v)) break;
-    heap[i] = heap[c]; hpos[heap[i]] = i; i = c; cyc[C_DEC] += K.heap_step;
+    heap[i] = heap[c]; hpos[heap[i]] = i; i = c; cyc[C_DEC] += K.heap_down;
   }
+  cyc[C_DEC] += K.heap_down;
   heap[i] = v; hpos[v] = i;
 }
 void heap_insert(int v) {
@@ -220,10 +226,11 @@ u32 propagate() {
     u32 cur = head[fl];
     while (cur) {
       u32 cc = cur >> 1, cs = cur & 1;
-      cyc[C_BCP] += K.visit;
       u32 nxt = A[cc + 1 + cs];
       int other = A[cc + 4 - cs];
-      if (ltrue(other)) { prev = cc + 1 + cs; cur = nxt; continue; }
+      bool ot = ltrue(other);
+      cyc[C_BCP] += (ot && K.visit_true >= 0) ? K.visit_true : K.visit;
+      if (ot) { prev = cc + 1 + cs; cur = nxt; continue; }
       u32 len = hlen(A[cc]);
       bool found = false;
       if (len > 2) {
@@ -375,6 +382,9 @@ done:
 void bump() {
   cyc[C_BUMP] += K.bump_fix;
   if (O.decide == "vmtf") {
+    if (O.bump == "learned") { bumpbuf.clear(); for (int l : lits) bumpbuf.push_back(l >> 1); }
+    else if (O.bump == "sorted") cyc[C_BUMP] += K.sort_lvl * bumpbuf.size() * ceil(log2(bumpbuf.size() + 1.0)),
+      sort(bumpbuf.begin(), bumpbuf.end(), [](int a, int b) { return stampv[a] < stampv[b]; });
     for (int v : bumpbuf) {
       if (v == qlast) { stampv[v] = ++stamp_ctr; cyc[C_BUMP] += K.bump_last; continue; }
       cyc[C_BUMP] += K.bump_var;
@@ -386,15 +396,15 @@ void bump() {
   } else {
     for (int v : bumpbuf) {
       cyc[C_BUMP] += K.vsids_bump;
-      act[v] += var_inc;
-      if (act[v] > 1e100) {
-        for (int i = 1; i <= nvars; i++) act[i] *= 1e-100;
-        var_inc *= 1e-100;
-        cyc[C_BUMP] += nvars;
-      }
+      act[v] += var_inc;   // 32-bit fixed point (integer-valued)
       if (hpos[v] >= 0) heap_up(hpos[v]);
     }
-    var_inc /= O.vsids_decay;
+    var_inc = floor(var_inc / O.vsids_decay);
+    if (var_inc > (double)(1 << 28)) {  // rescale pass >> 20
+      for (int i = 1; i <= nvars; i++) act[i] = floor(act[i] / (1 << 20));
+      var_inc = floor(var_inc / (1 << 20));
+      cyc[C_BUMP] += nvars;
+    }
   }
 }
 
@@ -535,7 +545,7 @@ int solve(double t0) {
   qprev.assign(nvars + 1, 0); qnext.assign(nvars + 1, 0); stampv.assign(nvars + 1, 0);
   for (int i = 1; i <= nvars; i++) { qprev[i] = i - 1; qnext[i] = (i == nvars) ? 0 : i + 1; stampv[i] = i; }
   qlast = nvars; qsearch = nvars; search_stamp = nvars; stamp_ctr = nvars;
-  act.assign(nvars + 1, 0); hpos.assign(nvars + 1, -1); heap.clear();
+  act.assign(nvars + 1, 0); var_inc = 256; hpos.assign(nvars + 1, -1); heap.clear();
   if (O.decide == "vsids") for (int i = nvars; i >= 1; i--) { heap.push_back(i); hpos[i] = heap.size() - 1; }
   rd_lim = O.reduce_first;
   long ema_since = 0;
@@ -630,7 +640,7 @@ static void usage() {
     "   --switch-first N --switch-mult X --stable-unit N\n"
     " --minimize none|local|recursive\n"
     " --reduce-first N --reduce-inc N --keep-frac F --protect-lbd K\n"
-    " --decide vmtf|vsids --vsids-decay D\n"
+    " --decide vmtf|vsids --vsids-decay D  --bump all|learned|sorted  --v2 (v2 cost profile)\n"
     " --phase false|saved|target --rephase N\n"
     " --cost k=v,k=v...   --fast-bcp  (preset: visit=2 scan_lit=0.5 bump_var=3 prop_entry=2 move=2)\n"
     " --seed N (shuffle clauses/literals)  -v\n");
@@ -644,7 +654,7 @@ static void set_cost(const string &kv) {
 #define C(x) if (k == #x) { K.x = v; return; }
   C(prop_entry) C(visit) C(scan_fix) C(scan_lit) C(scan_nf) C(move) C(norep) C(an_init) C(an_clause)
   C(an_lit) C(an_lit_new) C(an_lit_lower) C(an_trail) C(an_resolve) C(an_fin) C(an_fin_lit)
-  C(min_clause) C(min_lit) C(lbd_lit) C(bump_var) C(bump_last) C(bump_fix) C(vsids_bump) C(heap_step)
+  C(min_clause) C(min_lit) C(lbd_lit) C(bump_var) C(bump_last) C(bump_fix) C(sort_lvl) C(vsids_bump) C(heap_up) C(heap_down) C(visit_true)
   C(bt_fix) C(bt_loop_fix) C(bt_var) C(learn) C(link) C(post) C(rs) C(dec_step) C(dec_fix)
   C(target_var) C(rephase_var) C(red_fix) C(red_hist) C(red_head) C(red_walk) C(red_copy_fix)
   C(red_copy_lit) C(red_link) C(init_var) C(unit) C(final_var) C(final_clause) C(final_lit)
@@ -680,6 +690,12 @@ int main(int argc, char **argv) {
     else if (a == "--phase") O.phase = nx();
     else if (a == "--rephase") O.rephase = atol(nx().c_str());
     else if (a == "--cost") { string s = nx(); size_t p = 0; while (p <= s.size()) { size_t q = s.find(',', p); if (q == string::npos) q = s.size(); if (q > p) set_cost(s.substr(p, q - p)); p = q + 1; } }
+    else if (a == "--bump") O.bump = nx();
+    else if (a == "--v2") {  // v2 hardware cost profile
+      K.visit = 4; K.visit_true = 2; K.scan_fix = 3; K.scan_lit = 0.5; K.scan_nf = 0; K.move = 4; K.norep = 1;
+      K.prop_entry = 4; K.an_lit = 1.2; K.an_lit_new = 0; K.an_lit_lower = 0; K.an_trail = 1;
+      K.an_clause = 10; K.an_resolve = 0; K.bump_var = 4;
+    }
     else if (a == "--fast-bcp") { K.visit = 2; K.scan_lit = 0.5; K.bump_var = 3; K.prop_entry = 2; K.move = 2; }
     else if (a == "--seed") O.seed = atoi(nx().c_str());
     else if (a == "-v") O.verbose = true;

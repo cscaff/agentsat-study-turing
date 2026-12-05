@@ -10,7 +10,7 @@ ap.add_argument("--dir", default="/tmp/model/chk")
 a = ap.parse_args()
 VARIANTS = ["", "--minimize local", "--minimize recursive", "--restart ema", "--restart none",
             "--restart switch --switch-first 100", "--decide vsids", "--phase target --rephase 50",
-            "--phase false", "--arena 3000 --reduce-first 50 --reduce-inc 10 --protect-lbd 2",
+            "--phase false", "--bump learned", "--bump sorted", "--v2 --decide vsids --vsids-decay 0.9", "--arena 3000 --reduce-first 50 --reduce-inc 10 --protect-lbd 2",
             "--keep-frac 0.3 --reduce-first 100 --minimize recursive --decide vsids --restart switch --switch-first 50 --phase target --rephase 30"]
 bad = 0
 for i in range(a.n):

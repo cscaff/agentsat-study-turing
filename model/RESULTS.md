@@ -79,3 +79,53 @@ Rows produced by `python3 model/run.py --record "..." -- <opts>`.
   3. No gain or a loss here: learned-clause minimization (local/recursive), EMA restarts, no restarts,
      Luby unit 512, target phases + rephasing, LBD<=2 protection, a 256K arena, and the
      EMA/Luby mode switch.
+
+## Follow-up: realistic heap cost (sift-up 3/level, sift-down 5/level, bump 3, fixed-point activities with >>20 rescale) and v2 cost profile
+
+Borderline subset (9 x 8 shuffles, subset-mean PAR-2):
+
+| experiment | options | solved (avg/seed) | SAT/UNSAT | subset PAR-2 (s) |
+|---|---|---|---|---|
+| v1 + VSIDS 0.90, realistic heap cost @50MHz | `--decide vsids --vsids-decay 0.9` | 6.875/9 | 6.875/0 | 126.7 |
+| v2 costs + VMTF @70MHz | `--v2` | 6.5/9 | 6.5/0 | 133.2 |
+| v2 costs + VSIDS 0.90 (realistic heap) @70MHz | `--v2 --decide vsids --vsids-decay 0.9` | 7.5/9 | 7.5/0 | 97.9 |
+| v2 costs + VMTF bump learned-clause vars only @70MHz | `--v2 --bump learned` | 6.5/9 | 6.5/0 | 139.1 |
+| v2 costs + VMTF bump sorted by old stamp @70MHz | `--v2 --bump sorted` | 7.75/9 | 7.75/0 | 91.5 |
+
+Candidate subset (19 x 4 shuffles, full-set PAR-2 estimate):
+
+| experiment | options | solved | SAT/UNSAT | PAR-2 (s) |
+|---|---|---|---|---|
+| v1 + VSIDS 0.90, realistic heap cost @50MHz | `--decide vsids --vsids-decay 0.9` | 12.5/19 | 10.5/2 | 332.5 |
+| v2 costs + VMTF @70MHz | `--v2` | 12.75/19 | 10.75/2 | 330.5 |
+| v2 costs + VSIDS 0.90 (realistic heap) @70MHz | `--v2 --decide vsids --vsids-decay 0.9` | 13.25/19 | 11.25/2 | 328.3 |
+| v2 costs + VMTF bump learned-clause vars only @70MHz | `--v2 --bump learned` | 12/19 | 10/2 | 334.1 |
+| v2 costs + VMTF bump sorted by old stamp @70MHz | `--v2 --bump sorted` | 13.75/19 | 11.75/2 | 325.9 |
+
+Candidate subset at 1000 s (19 x 2 shuffles, unsolved = 2000 s):
+
+| experiment | options | solved | SAT/UNSAT | PAR-2 (s) |
+|---|---|---|---|---|
+| v2 costs + VMTF @70MHz, 1000 s | `--v2` | 13.5/19 | 11.5/2 | 1621.5 |
+
+Sorted-bump with sort cost charged (borderline 9x8, then candidates 19x4):
+
+| experiment | options | solved | SAT/UNSAT | PAR-2 (s) |
+|---|---|---|---|---|
+| v2 + VMTF sorted bump, sort cost 2 cyc/var/level @70MHz | `--v2 --bump sorted --cost sort_lvl=2` | 7.5/9 | 7.5/0 | 102.6 |
+| v2 + VMTF sorted bump, sort cost 2 cyc/var/level @70MHz | `--v2 --bump sorted --cost sort_lvl=2` | 13.25/19 | 11.25/2 | 327.9 |
+
+Sorted bump at 1000 s (19 x 2):
+
+| experiment | options | solved | SAT/UNSAT | PAR-2 (s) |
+|---|---|---|---|---|
+| v2 + VMTF sorted bump @70MHz, 1000 s | `--v2 --bump sorted --cost sort_lvl=2` | 14.5/19 | 12.5/2 | 1596.4 |
+| v2 costs + VSIDS 0.90 @70MHz, 1000 s | `--v2 --decide vsids --vsids-decay 0.9` | 15/19 | 13/2 | 1586.9 |
+
+### Follow-up conclusions (2026-12-05)
+- Realistic heap cost (fixed-point activities) on v1 costs: VSIDS 0.90 = 126.7 s borderline (float/cheap-heap version: 99.6).
+  Still better than VMTF (153.9).
+- v2 profile at 70 MHz, borderline / candidates / 1000 s solved-of-19:
+  VMTF 133.2 / 330.5 / 13.5; VSIDS 0.90 97.9 / 328.3 / 15; VMTF sorted bump (merge-sort cost 2 cyc/var/level)
+  102.6 / 327.9 / 14.5 (91.5 / 325.9 if the sort is free); VMTF bump learned-clause vars only 139.1 / 334.1 (worse).
+- VMTF with bumps sorted by old stamp (Kissat-style) gets within noise of VSIDS, with no heap and no activities.
