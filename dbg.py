@@ -125,3 +125,17 @@ class Solver13SP(Solver13S):
         super().__init__()
         from amaranth import Signal
         self.dbg_st = Signal(8)
+
+import solver14
+class Solver14T(solver14.Solver):
+    resc_at = 3
+    resc_shift = 2
+    arena_limit = 6000
+    reduce_first = 100
+    slice_bits = 7
+class Solver14S(solver14.Solver):
+    slice_bits = 4
+    dbg_sls_only = 1
+class Solver14NS(solver14.Solver):
+    occ_split = False
+    sls_maxl = 8192
