@@ -102,3 +102,26 @@ class Solver12T(solver12.Solver):
 class Solver12S(solver12.Solver):
     slice_bits = 4
     dbg_sls_only = 1
+class Solver12SP(solver12.Solver):
+    dbg_sls_only = 1
+    slice_bits = 4
+    def __init__(self):
+        super().__init__()
+        from amaranth import Signal
+        self.dbg_st = Signal(8)
+
+import solver13
+class Solver13T(solver13.Solver):
+    resc_at = 3
+    resc_shift = 2
+    arena_limit = 6000
+    reduce_first = 100
+    slice_bits = 7
+class Solver13S(solver13.Solver):
+    slice_bits = 4
+    dbg_sls_only = 1
+class Solver13SP(Solver13S):
+    def __init__(self):
+        super().__init__()
+        from amaranth import Signal
+        self.dbg_st = Signal(8)

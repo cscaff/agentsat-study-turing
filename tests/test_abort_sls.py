@@ -1,13 +1,13 @@
-"""solver12: abort in the middle of the SLS occurrence build / a flip, then re-solve:
+"""solver12/13: abort in the middle of the SLS occurrence build / a flip, then re-solve:
 result and cycle count must match a fresh run (reproducibility)."""
 import os, sys, random
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from amaranth import Signal
 from amaranth.sim import Simulator
+import pytest
 import solver12
-from dbg import Solver12T
+from dbg import Solver12T, Solver13T
 
-NAMES = {v: k for k, v in vars(solver12.S).items() if not k.startswith('_')}
 
 
 def gen(seed, nv=40, ratio=4.2):
@@ -16,9 +16,11 @@ def gen(seed, nv=40, ratio=4.2):
                 for _ in range(int(nv * ratio))]
 
 
-def session(runs):
+def session(runs, cls=Solver12T):
     """runs: list of (nv, cls, abort_state, abort_after) on one DUT; returns [(result, cycles)]"""
-    dut = Solver12T(); dut.dbg_st = Signal(8)
+    dut = cls(); dut.dbg_st = Signal(8)
+    S = sys.modules[cls.__mro__[1].__module__].S
+    NAMES = {v: k for k, v in vars(S).items() if not k.startswith('_')}
     out = []
 
     async def bench(ctx):
@@ -53,11 +55,14 @@ def session(runs):
     return out
 
 
-def test_abort_mid_sls():
+@pytest.mark.parametrize("cls", [Solver12T, Solver13T])
+def test_abort_mid_sls(cls):
     a = gen(5)
     b = gen(6)
-    ref = session([(*b, None, 0)])[0]
-    for st, k in (("CN2", 3), ("FI", 5), ("YA", 40), ("PW", 7), ("Z0", 100)):
-        r = session([(*a, st, k), (*b, None, 0)])
+    ref = session([(*b, None, 0)], cls)[0]
+    for st, k in (("CN2", 3), ("FI", 5), ("YA", 40), ("PW", 7), ("Z0", 100), ("PSEL", 3)):
+        if not hasattr(sys.modules[cls.__mro__[1].__module__].S, st):
+            continue
+        r = session([(*a, st, k), (*b, None, 0)], cls)
         assert r[0][0] == 'aborted', (st, r)
         assert r[1] == ref, (st, r, ref)
