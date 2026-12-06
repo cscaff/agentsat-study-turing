@@ -147,3 +147,26 @@ class Solver15T(solver15.Solver):
     arena_limit = 6000
     reduce_first = 100
     slice_bits = 7
+
+import solver16
+class Solver16P(solver16.Solver):
+    def __init__(self):
+        super().__init__()
+        from amaranth import Signal
+        self.dbg_st = Signal(8)
+
+import solver17
+class Solver17T(solver17.Solver):
+    resc_at = 3
+    resc_shift = 2
+    arena_limit = 6000
+    reduce_first = 100
+    slice_bits = 7
+class Solver17S(solver17.Solver):
+    slice_bits = 4
+    dbg_sls_only = 1
+class Solver17P(solver17.Solver):
+    def __init__(self):
+        super().__init__()
+        from amaranth import Signal
+        self.dbg_st = Signal(8)
