@@ -1,4 +1,9 @@
-"""Team Turing CDCL SAT solver, v16 (= v15 with the split occurrence array) = v14 with timing fixes (registered arena data on slow paths).
+"""Team Turing CDCL SAT solver, v17 = v16 with larger SLS caps (<= 1022 vars, <= 12288 original
+arena words / 6144 clause indices, <= 16384 literal occurrences) for the k=6 random family.
+
+v16 notes:
+
+v16 (= v15 with the split occurrence array) = v14 with timing fixes (registered arena data on slow paths).
 
 v14 notes:
 
@@ -110,13 +115,16 @@ MAXLEN = (1 << LENB) - 1
 CB = 32
 ACTB = 16               # activity bits
 INC_FRAC = 8            # fractional bits of the activity increment
-SLS_MAXV = 510          # SLS variable cap (literal index < 1024)
-NLIT = 1024
-SLS_MAXW = 4096         # SLS cap on original clause arena words (clause index < 2048)
-SCB = 11                # SLS clause index bits
-SLS_MAXL = 6144         # SLS cap on literal occurrences (occ = 4096 + 2048 entries)
-OCB = 14                # occurrence index bits (0..8192)
-BRB = 14                # break count bits
+SLS_MAXV = 1022         # SLS variable cap (literal index < 2048)
+NLIT = 2048
+SLS_MAXW = 12288        # SLS cap on original clause arena words (clause index < 6144)
+SCB = 13                # SLS clause index bits
+SCD = 6144              # clause-indexed SLS memories: 4096 + 2048 entries
+SLS_MAXL = 16384        # SLS cap on literal occurrences
+OCB = 15                # occurrence index bits (0..16384)
+BRB = 15                # break count bits
+CRB = 10                # crit (variable) bits in the clause meta
+CMW = 16                # clause meta {parity, in_list, crit, true count}
 SLENB = 4               # SLS max clause length 15
 SLS_CB = 2.3            # weight table when all clauses have <= 3 literals
 SLS_CB_LONG = 6.0       # weight table when some clause has >= 4 literals
@@ -173,7 +181,6 @@ class Solver(Elaboratable):
     slice_bits = 20         # CDCL / SLS slice length 2**slice_bits cycles
     sls_cb = SLS_CB
     sls_cb_long = SLS_CB_LONG
-    occ_split = True        # occurrence array 4096 + 2048 (cap 6144, -1 BRAM); meets 78 MHz after v15 timing fixes
     sls_maxl = SLS_MAXL
     dbg_sls_only = 0        # debug: once in SLS, never go back to CDCL
     maxdl = MAXDL
@@ -221,29 +228,36 @@ class Solver(Elaboratable):
         # SLS memories
         svr, svw = mem("sls_var", BRB + 1, SLS_MAXV + 2)
         osr, osw = mem("sls_os", OCB, NLIT)
-        # occurrence array split into 4096 + 2048 entries (5 BRAM instead of 6 for 8192)
-        oc_raddr = Signal(13)
+        # occurrence array 16384 x 13 (16Kx1 blocks, no output mux)
+        oc_raddr = Signal(14)
         oc_rdata = Signal(SCB)
-        oc_waddr = Signal(13)
+        oc_waddr = Signal(14)
         oc_wdata = Signal(SCB)
         oc_wen = Signal()
-        if self.occ_split:
-            ocar, ocaw = mem("sls_occa", SCB, 4096)
-            ocbr, ocbw = mem("sls_occb", SCB, 2048)
-            oc_rsel = Signal()
-            m.d.sync += oc_rsel.eq(oc_raddr[12])
-            m.d.comb += [
-                ocar.addr.eq(oc_raddr[:12]), ocbr.addr.eq(oc_raddr[:11]),
-                oc_rdata.eq(Mux(oc_rsel, ocbr.data, ocar.data)),
-                ocaw.addr.eq(oc_waddr[:12]), ocaw.data.eq(oc_wdata), ocaw.en.eq(oc_wen & ~oc_waddr[12]),
-                ocbw.addr.eq(oc_waddr[:11]), ocbw.data.eq(oc_wdata), ocbw.en.eq(oc_wen & oc_waddr[12]),
-            ]
-        else:
-            ocr, ocw = mem("sls_occ", SCB, 8192)
-            m.d.comb += [ocr.addr.eq(oc_raddr), oc_rdata.eq(ocr.data),
-                         ocw.addr.eq(oc_waddr), ocw.data.eq(oc_wdata), ocw.en.eq(oc_wen)]
-        cmr, cmw = mem("sls_cm", 15, 1 << SCB)
-        ulr, ulw = mem("sls_ul", SCB, 1 << SCB)
+        ocr, ocw = mem("sls_occ", SCB, SLS_MAXL)
+        m.d.comb += [ocr.addr.eq(oc_raddr), oc_rdata.eq(ocr.data),
+                     ocw.addr.eq(oc_waddr), ocw.data.eq(oc_wdata), ocw.en.eq(oc_wen)]
+
+        class _P:
+            pass
+
+        def split_mem(name, width):
+            """6144-entry memory as 4096 + 2048 (4Kx4 + 2Kx9 shapes); returns read/write proxies"""
+            ra, wa_ = mem(name + "a", width, 4096)
+            rb, wb = mem(name + "b", width, 2048)
+            r = _P(); w = _P()
+            r.addr = Signal(SCB, name=name + "_raddr"); r.data = Signal(width, name=name + "_rdata")
+            w.addr = Signal(SCB, name=name + "_waddr"); w.data = Signal(width, name=name + "_wdata")
+            w.en = Signal(name=name + "_wen")
+            sel = Signal(name=name + "_rsel")
+            m.d.sync += sel.eq(r.addr[12])
+            m.d.comb += [ra.addr.eq(r.addr[:12]), rb.addr.eq(r.addr[:11]),
+                         r.data.eq(Mux(sel, rb.data, ra.data)),
+                         wa_.addr.eq(w.addr[:12]), wa_.data.eq(w.data), wa_.en.eq(w.en & ~w.addr[12]),
+                         wb.addr.eq(w.addr[:11]), wb.data.eq(w.data), wb.en.eq(w.en & w.addr[12])]
+            return r, w
+        cmr, cmw = split_mem("sls_cm", CMW)
+        ulr, ulw = split_mem("sls_ul", SCB)
 
         st = Signal(SB, init=S.CLEAR)
         dirty = Signal()
@@ -470,7 +484,7 @@ class Solver(Elaboratable):
         nunsat = Signal(SCB + 1)
         p_idx = Signal(SCB)
         p_ci = Signal(SCB)
-        p_cm = Signal(15)
+        p_cm = Signal(CMW)
         p_sum = Signal(16)
         p_r = Signal(16)
         p_j = Signal(4)
@@ -495,7 +509,7 @@ class Solver(Elaboratable):
         d4 = Signal()
         lcm_v = Signal()
         lcm_ci = Signal(SCB)
-        lcm_d = Signal(15)
+        lcm_d = Signal(CMW)
         lsv_v = Signal()
         lsv_u = Signal(VB)
         lsv_d = Signal(BRB + 1)
@@ -1374,7 +1388,7 @@ class Solver(Elaboratable):
             # evaluate: true count / critical var per clause, unsat list, break counts
 
             def ev_end():
-                m.d.comb += [cmw.addr.eq(wci), cmw.data.eq(Cat(ev_tc, ev_crit[:9], ev_tc == 0, (wa - self.astart)[0])), cmw.en.eq(1),
+                m.d.comb += [cmw.addr.eq(wci), cmw.data.eq(Cat(ev_tc, ev_crit[:CRB], ev_tc == 0, (wa - self.astart)[0])), cmw.en.eq(1),
                              ulw.addr.eq(ul_n), ulw.data.eq(wci), ulw.en.eq(ev_tc == 0)]
                 with m.If(ev_tc == 0):
                     m.d.sync += [ul_n.eq(ul_n + 1), nunsat.eq(nunsat + 1)]
@@ -1419,11 +1433,11 @@ class Solver(Elaboratable):
                     m.d.comb += ulr.addr.eq(ul_n - 1)
                     m.d.sync += st.eq(S.S_RM)
                 with m.Else():
-                    m.d.sync += [it_a.eq(self.astart + Cat(cmr.data[14], p_ci)), p_sum.eq(0), p_j.eq(0),
+                    m.d.sync += [it_a.eq(self.astart + Cat(cmr.data[15], p_ci)), p_sum.eq(0), p_j.eq(0),
                                  pv.eq(0), it_ret.eq(S.PW), st.eq(S.IT0)]
             with m.Case(S.S_RM):
                 m.d.comb += [ulw.addr.eq(p_idx), ulw.data.eq(ulr.data), ulw.en.eq(1),
-                             cmw.addr.eq(p_ci), cmw.data.eq(Cat(p_cm[0:13], Const(0, 1), p_cm[14])), cmw.en.eq(1)]
+                             cmw.addr.eq(p_ci), cmw.data.eq(Cat(p_cm[0:14], Const(0, 1), p_cm[15])), cmw.en.eq(1)]
                 m.d.sync += [ul_n.eq(ul_n - 1), st.eq(S.S0)]
             with m.Case(S.PW):
                 # pipelined: B = weight of the literal read last cycle, A = read the next literal
@@ -1482,23 +1496,23 @@ class Solver(Elaboratable):
                 m.d.comb += cmr.addr.eq(oc_rdata)
                 m.d.sync += [ci2.eq(oc_rdata), q2.eq(q1), inc2.eq(inc1)]
                 # s2
-                cmd = Signal(15)
+                cmd = Signal(CMW)
                 m.d.comb += cmd.eq(Mux(lcm_v & (lcm_ci == ci2), lcm_d, cmr.data))
                 tc_ = cmd[0:4]
-                cr_ = cmd[4:13]
-                fg_ = cmd[13]
-                ncr = cr_ ^ xv[:9]
-                ncm = Signal(15)
+                cr_ = cmd[4:14]
+                fg_ = cmd[14]
+                ncr = cr_ ^ xv[:CRB]
+                ncm = Signal(CMW)
                 m.d.comb += [cmw.addr.eq(ci2), cmw.data.eq(ncm), cmw.en.eq(q2)]
                 m.d.sync += [lcm_v.eq(q2), lcm_ci.eq(ci2), lcm_d.eq(ncm), q3.eq(0)]
                 with m.If(inc2):
-                    m.d.comb += ncm.eq(Cat((tc_ + 1)[:4], ncr, fg_, cmd[14]))
+                    m.d.comb += ncm.eq(Cat((tc_ + 1)[:4], ncr, fg_, cmd[15]))
                     with m.If(q2 & (tc_ == 0)):
                         m.d.sync += [nunsat.eq(nunsat - 1), q3.eq(1), u3.eq(xv), d3.eq(1)]
                     with m.Elif(q2 & (tc_ == 1)):
                         m.d.sync += [q3.eq(1), u3.eq(cr_), d3.eq(0)]
                 with m.Else():
-                    m.d.comb += ncm.eq(Cat((tc_ - 1)[:4], ncr, fg_ | (tc_ == 1), cmd[14]))
+                    m.d.comb += ncm.eq(Cat((tc_ - 1)[:4], ncr, fg_ | (tc_ == 1), cmd[15]))
                     with m.If(q2 & (tc_ == 1)):
                         m.d.comb += [ulw.addr.eq(ul_n), ulw.data.eq(ci2), ulw.en.eq(~fg_)]
                         m.d.sync += [nunsat.eq(nunsat + 1), q3.eq(1), u3.eq(xv), d3.eq(0)]
