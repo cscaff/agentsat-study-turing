@@ -1,5 +1,5 @@
 // Hardware-faithful probSAT model for solver12 (integer weights, xorshift32, cached break counts).
-// usage: hwsls file.cnf cb maxflips seed [wbits] [cb_long: cb for clauses with > 3 literals] [alt: if > 0, switch between the two tables every alt flips] [restart unit: Luby restarts (fresh random assignment)]
+// usage: hwsls file.cnf cb(<0: WalkSAT/SKC with noise -cb) maxflips seed [wbits] [cb_long: cb for clauses with > 3 literals] [alt: if > 0, switch between the two tables every alt flips] [restart unit: Luby restarts (fresh random assignment)]
 // prints SAT/FAIL, flips, occurrence visits (for cycle estimates)
 #include <stdio.h>
 #include <stdlib.h>
@@ -43,7 +43,15 @@ restart:
     if (ru && fl >= rnext) { total += fl; goto restart; }
     int j = ul[(uint64_t)rnd() * nu >> 32]; int k = cs[j + 1] - cs[j]; uint32_t w[64], sum = 0;
     for (int i = 0; i < k; i++) { int b = brk[abs(cl[cs[j] + i])]; w[i] = ((alt ? (fl / alt) & 1 : k > 3) ? WL : W)[b > 15 ? 15 : b]; sum += w[i]; }
-    uint32_t r = (uint64_t)rnd() * sum >> 32; int i = 0; for (; i < k - 1; i++) { if (r < w[i]) break; r -= w[i]; }
+    int i = 0;
+    if (cb < 0) { /* WalkSAT/SKC, noise = -cb: freebie, else noise random, else min break (random tie) */
+      int bmin = 1 << 30, nmin = 0, bb[64];
+      for (int t = 0; t < k; t++) { bb[t] = brk[abs(cl[cs[j] + t])]; if (bb[t] < bmin) { bmin = bb[t]; nmin = 0; } if (bb[t] == bmin) nmin++; }
+      if (bmin > 0 && (rnd() >> 8) < (uint32_t)(-cb * (1 << 24))) i = (uint64_t)rnd() * k >> 32;
+      else { int pick = (uint64_t)rnd() * nmin >> 32; for (i = 0; i < k; i++) if (bb[i] == bmin && pick-- == 0) break; }
+    } else {
+    uint32_t r = (uint64_t)rnd() * sum >> 32; for (; i < k - 1; i++) { if (r < w[i]) break; r -= w[i]; }
+    }
     int v = abs(cl[cs[j] + i]); int tl = a[v] ? v : -v; a[v] ^= 1;
     int lf = LI(tl), lt = LI(-tl);
     for (int o = os[lt]; o < os[lt + 1]; o++) { int q = occ[o]; visits++;
