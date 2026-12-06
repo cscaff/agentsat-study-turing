@@ -1,5 +1,5 @@
 // Hardware-faithful probSAT model for solver12 (integer weights, xorshift32, cached break counts).
-// usage: hwsls file.cnf cb maxflips seed [wbits] [cb_long: cb for clauses with > 3 literals] [alt: if > 0, switch between the two tables every alt flips]
+// usage: hwsls file.cnf cb maxflips seed [wbits] [cb_long: cb for clauses with > 3 literals] [alt: if > 0, switch between the two tables every alt flips] [restart unit: Luby restarts (fresh random assignment)]
 // prints SAT/FAIL, flips, occurrence visits (for cycle estimates)
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,7 +23,13 @@ int main(int argc, char **argv){
   for (int j = 0; j < nc; j++) for (int i = cs[j]; i < cs[j + 1]; i++) { int l = LI(cl[i]); occ[os[l] + on[l]++] = j; }
   char *a = calloc(nv + 1, 1); int *tc = calloc(nc, sizeof(int)), *cr = calloc(nc, sizeof(int)), *brk = calloc(nv + 1, sizeof(int));
   int *ul = malloc(sizeof(int) * nc), *up = malloc(sizeof(int) * nc), nu = 0;
-  // initial assignment: all false (hardware: phase memory), then counts
+  long ru = argc > 8 ? atol(argv[8]) : 0, rnext = 0, rk = 1, total = 0;
+  long maxf0 = maxf;
+restart:
+  for (int j = 0; j < nc; j++) tc[j] = cr[j] = 0;
+  for (int v = 0; v <= nv; v++) brk[v] = 0;
+  nu = 0;
+  if (ru) { /* Luby: next run length */ long k = rk++, p = 1; while (1) { long l = 1; while ((1L << l) - 1 < k) l++; if ((1L << l) - 1 == k) { p = 1L << (l - 1); break; } k -= (1L << (l - 1)) - 1; } rnext = p * ru; }
   for (int v = 1; v <= nv; v++) a[v] = rnd() & 1;
   for (int j = 0; j < nc; j++) { for (int i = cs[j]; i < cs[j + 1]; i++) { int l = cl[i]; if ((l > 0) == a[abs(l)]) { tc[j]++; cr[j] ^= abs(l); } }
     if (!tc[j]) { up[j] = nu; ul[nu++] = j; } else if (tc[j] == 1) brk[cr[j]]++; }
@@ -32,8 +38,9 @@ int main(int argc, char **argv){
   for (int b = 0; b < 16; b++) { W[b] = (uint32_t)floor(((1 << wb) - 1) * pow(1 + b, -cb) + 0.5); if (!W[b]) W[b] = 1;
     WL[b] = (uint32_t)floor(((1 << wb) - 1) * pow(1 + b, -cbl) + 0.5); if (!WL[b]) WL[b] = 1; }
   long visits = 0; long alt = argc > 7 ? atol(argv[7]) : 0;
-  for (long fl = 0; fl < maxf; fl++) {
-    if (!nu) { printf("SAT flips=%ld visits=%ld\n", fl, visits); return 0; }
+  for (long fl = 0; total + fl < maxf0; fl++) {
+    if (!nu) { printf("SAT flips=%ld visits=%ld\n", total + fl, visits); return 0; }
+    if (ru && fl >= rnext) { total += fl; goto restart; }
     int j = ul[(uint64_t)rnd() * nu >> 32]; int k = cs[j + 1] - cs[j]; uint32_t w[64], sum = 0;
     for (int i = 0; i < k; i++) { int b = brk[abs(cl[cs[j] + i])]; w[i] = ((alt ? (fl / alt) & 1 : k > 3) ? WL : W)[b > 15 ? 15 : b]; sum += w[i]; }
     uint32_t r = (uint64_t)rnd() * sum >> 32; int i = 0; for (; i < k - 1; i++) { if (r < w[i]) break; r -= w[i]; }
