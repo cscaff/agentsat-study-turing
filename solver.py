@@ -1,4 +1,8 @@
-"""Team Turing CDCL SAT solver, v14 = v13 with Luby unit 1024 and a 6144-entry occurrence array (Amaranth).
+"""Team Turing CDCL SAT solver, v15 = v14 with timing fixes (registered arena data on slow paths).
+
+v14 notes:
+
+v14 = v13 with Luby unit 1024 and a 6144-entry occurrence array (Amaranth).
 
 v14: LUBY_UNIT_SHIFT 10 (model: 059 4/4 at 200 s, no loss on the candidates);
 SLS occurrence cap 6144 (two memories 4096 + 2048, -1 BRAM).
@@ -142,7 +146,7 @@ A_INIT A_CL A_CL0 A_CL1 A_FEED A_TRAIL A_RS A_DONE A_WR A_WR2
 B_RD B_1 B_2 B_3
 BT0 BT_LOOP
 L_0 L_1 POST RS_1
-R_HIST R_HIST1 R_HIST2 R_THR R_HEADS R_WALK R_W1 R_W2 R_COPY R_LNK R_END
+R_HIST R_HIST1 R_HIST2W R_HIST2 R_THR R_HEADS R_WALK R_W1 R_W2W R_W2 R_COPY R_LNK R_END
 D_0 D_1
 K_0 K_1 F_0 F_0B F_1 F_2 F_3 F_4
 SAT UNSAT GIVEUP REJECT HALT
@@ -169,7 +173,7 @@ class Solver(Elaboratable):
     slice_bits = 20         # CDCL / SLS slice length 2**slice_bits cycles
     sls_cb = SLS_CB
     sls_cb_long = SLS_CB_LONG
-    occ_split = False       # one 8192-entry occurrence array (split variant missed timing at 72)
+    occ_split = False       # True: occurrence array 4096 + 2048 (cap 6144, -1 BRAM, worse timing)
     sls_maxl = 8192
     dbg_sls_only = 0        # debug: once in SLS, never go back to CDCL
     maxdl = MAXDL
@@ -355,6 +359,8 @@ class Solver(Elaboratable):
         lbd_stamp = Signal(8)
         nbump = Signal(VB + 1)
         # feeder
+        ard = Signal(AW)            # arena read data, registered (for slow consumers)
+        m.d.sync += ard.eq(ar.data)
         fd_w = Signal(36)
         fd_k = Signal(2)
         fd_short = Signal()
@@ -749,10 +755,10 @@ class Solver(Elaboratable):
                 m.d.sync += [fl.eq(trl ^ 1), prev_head.eq(1), st.eq(S.P_HEAD2)]
             with m.Case(S.P_HEAD2):
                 m.d.sync += cur.eq(hr.data)
+                m.d.comb += ar.addr.eq(hr.data[1:])    # unconditional (timing)
                 with m.If(hr.data == 0):
                     m.d.sync += st.eq(S.P_NEXT)
                 with m.Else():
-                    m.d.comb += ar.addr.eq(hr.data[1:])
                     m.d.sync += st.eq(S.VA)
             with m.Case(S.V0):
                 with m.If(cur == 0):
@@ -775,6 +781,8 @@ class Solver(Elaboratable):
                 vshort = w0d[32]
                 lit2 = w1d[24:36]
                 unit2 = ~vr.data[1] & Mux(vshort, lit_false(lit2, vr2.data), clen == 2)
+                # speculative read of the next clause's w1 (unconditional for timing)
+                m.d.comb += ar.addr.eq(nxt[1:] + 1)
                 with m.If(blocked | unit2):
                     with m.If(unit2):
                         enqueue(other, dl, cc)
@@ -783,7 +791,6 @@ class Solver(Elaboratable):
                         m.d.sync += st.eq(S.P_NEXT)
                     with m.Else():
                         # act as VA for the next clause (its w0 was read in VB)
-                        m.d.comb += ar.addr.eq(nxt[1:] + 1)
                         m.d.sync += [cur.eq(nxt), w0d.eq(ar.data),
                                      nxt.eq(w0_next(ar.data, nxt[0])), st.eq(S.VB)]
                 with m.Elif(vshort & ~lit_false(lit2, vr2.data)):
@@ -888,16 +895,17 @@ class Solver(Elaboratable):
                 # --- feeder: one literal per cycle ---
                 emit = Signal()
                 elit = Signal(LB)
-                m.d.comb += [emit.eq(fd_n != 0), elit.eq(Mux(fd_k == 0, ar.data[0:12], fd_w[0:12]))]
+                # v15: literals always come from the fd_w register; a new word costs a bubble
+                m.d.comb += [emit.eq((fd_n != 0) & (fd_k != 0)), elit.eq(fd_w[0:12]),
+                             ar.addr.eq(fd_addr)]
                 with m.If(emit):
                     m.d.sync += fd_n.eq(fd_n - 1)
-                    with m.If(fd_k == 0):
-                        m.d.sync += [fd_w.eq(ar.data[12:36]), fd_k.eq(2)]
-                    with m.Elif(fd_k == 1):
-                        m.d.comb += ar.addr.eq(fd_addr)
+                    with m.If(fd_k == 1):
                         m.d.sync += [fd_addr.eq(fd_addr + 1), fd_k.eq(0)]
                     with m.Else():
                         m.d.sync += [fd_w.eq(fd_w >> 12), fd_k.eq(fd_k - 1)]
+                with m.Elif(fd_n != 0):
+                    m.d.sync += [fd_w.eq(ar.data), fd_k.eq(3)]
                 # --- S2: read seen / level ---
                 m.d.comb += [vr.addr.eq(var(elit)), lvr.addr.eq(var(elit))]
                 m.d.sync += [s3_v.eq(emit & (var(elit) != pvar)), s3_lit.eq(elit)]
@@ -927,7 +935,7 @@ class Solver(Elaboratable):
                 with m.If(newl):
                     m.d.comb += [lmw.addr.eq(s4_lvl), lmw.data.eq(lbd_stamp), lmw.en.eq(1)]
                     m.d.sync += lbd.eq(lbd + 1)
-                with m.If(~emit & ~s3_v & ~s4_v):
+                with m.If((fd_n == 0) & ~s3_v & ~s4_v):
                     m.d.sync += [t1_v.eq(0), t2_v.eq(0), st.eq(S.A_TRAIL)]
             with m.Case(S.A_TRAIL):
                 # T0: read trail[ti]
@@ -1168,10 +1176,12 @@ class Solver(Elaboratable):
                     m.d.sync += st.eq(S.R_HIST1)
             with m.Case(S.R_HIST1):
                 m.d.comb += ar.addr.eq(ra + 1)
-                m.d.sync += [r_lbd.eq(ar.data[32:36]), st.eq(S.R_HIST2)]
+                m.d.sync += [r_lbd.eq(ar.data[32:36]), st.eq(S.R_HIST2W)]
+            with m.Case(S.R_HIST2W):
+                m.d.sync += st.eq(S.R_HIST2)       # w1 is registered into ard
             with m.Case(S.R_HIST2):
                 m.d.sync += [hist[r_lbd[1:4]].eq(hist[r_lbd[1:4]] + 1),
-                             ra.eq(ra + Mux(r_lbd[0], 2, nw(ar.data[24:33]))),
+                             ra.eq(ra + Mux(r_lbd[0], 2, nw(ard[24:33]))),
                              st.eq(S.R_HIST)]
             with m.Case(S.R_THR):
                 keep = nlearned >> 1
@@ -1196,9 +1206,11 @@ class Solver(Elaboratable):
                     m.d.sync += st.eq(S.R_W1)
             with m.Case(S.R_W1):
                 m.d.comb += ar.addr.eq(src + 1)
-                m.d.sync += [r_lbd.eq(ar.data[32:36]), st.eq(S.R_W2)]
+                m.d.sync += [r_lbd.eq(ar.data[32:36]), st.eq(S.R_W2W)]
+            with m.Case(S.R_W2W):
+                m.d.sync += st.eq(S.R_W2)          # w1 is registered into ard
             with m.Case(S.R_W2):
-                h = ar.data
+                h = ard
                 hnw = Signal(LENB + 1)
                 m.d.comb += hnw.eq(Mux(r_lbd[0], 2, nw(h[24:33])))
                 hlearn = ~r_lbd[0] & h[33]
