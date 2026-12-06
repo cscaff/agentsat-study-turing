@@ -62,3 +62,10 @@ Score = PAR-2 x (1 + chip_share); alpha time limit 200 s (penalty 400 s), final 
 - v12 (solver12.py, = solver.py since submission-10): v11 + probSAT SLS hybrid (see LOG). P&R Fmax highly seed/target dependent (76.4 @72 target, 68.3 @75 target) → keep 72 MHz.
 - Possible v12 tweak: separate slice lengths (SLS 2^19 / CDCL 2^20) to protect CDCL-solved eligible instances (e234 needs ~160-180 s at a 1:1 split).
 - 2026-12-06 05:10: model findings (evsids): SLS restarts don't help (flip counts ~exponential). 059 (350v/1543c random 3-SAT, ratio 4.41) is not solvable by probSAT/WalkSAT in the model, but CDCL with VSIDS 0.9 + Luby unit 1024 solved it 4/4 (≤6.7G cycles) vs 1/4 at unit 128 → checking on all candidates for solver14. SLS BRAM: only ~1 saveable (occ 8192→6144) without losing 052.
+
+## 2026-12-06 15:30 — status (rank 1)
+- Current solver.py = solver16.py (v16): v13 SLS hybrid + Luby unit 1024 (v14, fixes 059) + timing fixes (v15: registered arena data on BRAM-out→addr paths, local Fmax 85-89) + split SLS occurrence array 4096+2048 (-1 BRAM). Declared 78 MHz (PLL gives 77.33). Local P&R: 80/82 targets give only 79.2, so stay at 78.
+- Best results: v14 entry 27 331.73; v15 entry 28 331.67 (19/70, PAR-2 295.1, share 0.1239; site BRAM 69, logic 10062, FF 3651). We solve every instance any team solves in alpha.
+- BRAM audit (evsids): solver = 68 BRAM (arena 36, head 4, val 3 copies, level 2, trail 3, lvlmark 1, bumpbuf 2, heap 2, vm 3, SLS 12). Only the occ split was free; other packings cost cycles or are infeasible. Each site BRAM ≈ 0.35 score points.
+- Clocks known good: 50, 68, 72, 74, 75, 78. Do not cap levels.
+- Final round: 140 held-out, 1000 s. Before the deadline, keep the best tested version as solver.py and tagged.
