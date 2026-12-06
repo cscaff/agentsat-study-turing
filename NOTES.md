@@ -59,3 +59,5 @@ Score = PAR-2 x (1 + chip_share); alpha time limit 200 s (penalty 400 s), final 
 - Public per-instance table (/data/leaderboard/alpha.json) shows we miss MRB0-009/034/035/036/059, which others solve (034 in 15-55M cycles). These are random 3-SAT (e.g. 320 vars/1120 clauses); MiniSat (software CDCL) did not finish 034/035 in 600 s → other teams use stochastic local search.
 - Quick software probSAT (cb 2.3, /tmp/sls/probsat.c, dev only) flips: 034 ~30K, 035 0.6-6M, 036 23-98M, 009 ~200-400M, 052 2-17K; 059/049 not in 60 s.
 - Plan: solver12 = v11 + hardware SLS engine time-sliced with CDCL (teammate evsids). Expected +~4 solved in alpha.
+- v12 (solver12.py, = solver.py since submission-10): v11 + probSAT SLS hybrid (see LOG). P&R Fmax highly seed/target dependent (76.4 @72 target, 68.3 @75 target) → keep 72 MHz.
+- Possible v12 tweak: separate slice lengths (SLS 2^19 / CDCL 2^20) to protect CDCL-solved eligible instances (e234 needs ~160-180 s at a 1:1 split).
