@@ -1,4 +1,4 @@
-"""Team Turing CDCL SAT solver, v15 = v14 with timing fixes (registered arena data on slow paths).
+"""Team Turing CDCL SAT solver, v16 (= v15 with the split occurrence array) = v14 with timing fixes (registered arena data on slow paths).
 
 v14 notes:
 
@@ -173,8 +173,8 @@ class Solver(Elaboratable):
     slice_bits = 20         # CDCL / SLS slice length 2**slice_bits cycles
     sls_cb = SLS_CB
     sls_cb_long = SLS_CB_LONG
-    occ_split = False       # True: occurrence array 4096 + 2048 (cap 6144, -1 BRAM, worse timing)
-    sls_maxl = 8192
+    occ_split = True        # occurrence array 4096 + 2048 (cap 6144, -1 BRAM); meets 78 MHz after v15 timing fixes
+    sls_maxl = SLS_MAXL
     dbg_sls_only = 0        # debug: once in SLS, never go back to CDCL
     maxdl = MAXDL
 
