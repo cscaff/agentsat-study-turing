@@ -61,3 +61,4 @@ Score = PAR-2 x (1 + chip_share); alpha time limit 200 s (penalty 400 s), final 
 - Plan: solver12 = v11 + hardware SLS engine time-sliced with CDCL (teammate evsids). Expected +~4 solved in alpha.
 - v12 (solver12.py, = solver.py since submission-10): v11 + probSAT SLS hybrid (see LOG). P&R Fmax highly seed/target dependent (76.4 @72 target, 68.3 @75 target) → keep 72 MHz.
 - Possible v12 tweak: separate slice lengths (SLS 2^19 / CDCL 2^20) to protect CDCL-solved eligible instances (e234 needs ~160-180 s at a 1:1 split).
+- 2026-12-06 05:10: model findings (evsids): SLS restarts don't help (flip counts ~exponential). 059 (350v/1543c random 3-SAT, ratio 4.41) is not solvable by probSAT/WalkSAT in the model, but CDCL with VSIDS 0.9 + Luby unit 1024 solved it 4/4 (≤6.7G cycles) vs 1/4 at unit 128 → checking on all candidates for solver14. SLS BRAM: only ~1 saveable (occ 8192→6144) without losing 052.
