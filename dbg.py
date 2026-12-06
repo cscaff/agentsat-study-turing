@@ -139,3 +139,11 @@ class Solver14S(solver14.Solver):
 class Solver14NS(solver14.Solver):
     occ_split = False
     sls_maxl = 8192
+
+import solver15
+class Solver15T(solver15.Solver):
+    resc_at = 3
+    resc_shift = 2
+    arena_limit = 6000
+    reduce_first = 100
+    slice_bits = 7
