@@ -1,4 +1,13 @@
-"""Team Turing CDCL SAT solver, v12 = v11 + probSAT local search, time-sliced (Amaranth).
+"""Team Turing CDCL SAT solver, v13 = v12 with a faster SLS (Amaranth).
+
+v13: no multipliers (random index / weighted choice by rejection sampling with a
+power-of-2 mask), occurrence visits pipelined at 1 per cycle (5 stages, forwarding of
+the clause-meta and break-count read-modify-writes), pipelined weight reads, and a
+greedier weight table (cb=6) when some clause has >= 4 literals.
+
+v12 notes:
+
+v12 = v11 + probSAT local search, time-sliced.
 
 v12: on small instances (<= SLS_MAXV vars, no unit clauses, original clauses in <= 4096 arena
 words, <= SLS_MAXL literals, clause length <= 15) CDCL and SLS alternate in slices of
@@ -98,7 +107,8 @@ SLS_MAXL = 8192         # SLS cap on literal occurrences
 OCB = 14                # occurrence index bits (0..8192)
 BRB = 14                # break count bits
 SLENB = 4               # SLS max clause length 15
-SLS_CB = 2.3
+SLS_CB = 2.3            # weight table when all clauses have <= 3 literals
+SLS_CB_LONG = 6.0       # weight table when some clause has >= 4 literals
 
 
 def _wrom(cb):
@@ -118,7 +128,7 @@ _STATES = """
 CLEAR IDLE LD_W LD_HDR LD_END LK0 LK1 LK2 LK3
 INITQ U_RD U_VAL U_CHK
 Z0 CW0 CW_END IT0 IT1 IT2 IT_F IT_F2 CN CN2 PF0 PF1 FI FI2 EV EV2 EV3 EV4
-S0 S1 S2 S_RM PW PW2 PCH X0 X1 X2 X3 YA YB OUT
+S0 S1 S2 S_RM PW PW2 PCH PSEL X0 X1 X2 X3 YA OUT
 B_INC RC SU_A SU_B SU_C SU_D SD_A SD_B SD_C SD_D SD_E D_2 D_3 D_4 RI_0 RI_1 RI_2
 P_NEXT P_HEAD P_HEAD2 V0 VA VB VC SCAN M0 M1 M2 M3 NOREP
 A_INIT A_CL A_CL0 A_CL1 A_FEED A_TRAIL A_RS A_DONE A_WR A_WR2
@@ -151,6 +161,7 @@ class Solver(Elaboratable):
     resc_shift = 8
     slice_bits = 20         # CDCL / SLS slice length 2**slice_bits cycles
     sls_cb = SLS_CB
+    sls_cb_long = SLS_CB_LONG
     dbg_sls_only = 0        # debug: once in SLS, never go back to CDCL
     maxdl = MAXDL
 
@@ -423,7 +434,6 @@ class Solver(Elaboratable):
         ul_n = Signal(SCB + 1)
         nunsat = Signal(SCB + 1)
         p_idx = Signal(SCB)
-        p_rhi = Signal(16)
         p_ci = Signal(SCB)
         p_cm = Signal(15)
         p_sum = Signal(16)
@@ -433,6 +443,27 @@ class Solver(Elaboratable):
         cand = Array(Signal(VB, name=f"cand{i}") for i in range(16))
         wt = Array(Signal(12, name=f"wt{i}") for i in range(16))
         wrom = Array(Const(w, 12) for w in _wrom(self.sls_cb))
+        wroml = Array(Const(w, 12) for w in _wrom(self.sls_cb_long))
+        sls_k4 = Signal()           # some clause has >= 4 literals: greedier weights
+
+        def smear(x, n):
+            y = x[:n]
+            for sh in (1, 2, 4, 8):
+                y = y | (y >> sh)
+            return y
+        ul_mask = Signal(SCB + 1)
+        m.d.sync += ul_mask.eq(smear(ul_n - 1, SCB + 1))
+        pv = Signal()
+        pl = Signal(LB)
+        q4 = Signal()
+        u4 = Signal(VB)
+        d4 = Signal()
+        lcm_v = Signal()
+        lcm_ci = Signal(SCB)
+        lcm_d = Signal(15)
+        lsv_v = Signal()
+        lsv_u = Signal(VB)
+        lsv_d = Signal(BRB + 1)
         xv = Signal(VB)
         xa = Signal()
         vo = Signal(OCB)
@@ -555,7 +586,7 @@ class Solver(Elaboratable):
                     free.eq(self.astart), orig_end.eq(self.astart), trail_len.eq(0),
                     qhead.eq(0), dl.eq(0), nunits.eq(0), empty.eq(0),
                     ovf.eq(0), ld_c.eq(self.astart), ld_len.eq(0), ld_pn.eq(0), ld_wi.eq(0), result.eq(0),
-                    info.eq(0), lbd_stamp.eq(0), n_confl.eq(0), sls_nl.eq(0), sls_long.eq(0),
+                    info.eq(0), lbd_stamp.eq(0), n_confl.eq(0), sls_nl.eq(0), sls_long.eq(0), sls_k4.eq(0),
                 ]
 
             # ---------------- idle / load ----------------
@@ -572,6 +603,8 @@ class Solver(Elaboratable):
                                 m.d.sync += sls_nl.eq(sls_nl + 1)
                             with m.If(ld_len >= 15):
                                 m.d.sync += sls_long.eq(1)
+                            with m.If(ld_len == 3):
+                                m.d.sync += sls_k4.eq(1)
                             with m.If(ld_len == 0):
                                 m.d.sync += ld_l0.eq(dlit)
                             with m.Elif(ld_len == 1):
@@ -1329,9 +1362,12 @@ class Solver(Elaboratable):
                 with m.Elif(sl_exp & (self.dbg_sls_only == 0)):
                     m.d.sync += [sl_cnt.eq(0), st.eq(S.D_0)]
                 with m.Else():
-                    pidx = Signal(SCB)
-                    m.d.comb += [pidx.eq((rng[0:16] * ul_n) >> 16), ulr.addr.eq(pidx)]
-                    m.d.sync += [p_idx.eq(pidx), p_rhi.eq(rng[16:32]), rng.eq(rng_next), st.eq(S.S1)]
+                    # uniform index in [0, ul_n) by rejection sampling with a power-of-2 mask
+                    pidx = Signal(SCB + 1)
+                    m.d.comb += [pidx.eq(rng[0:SCB + 1] & ul_mask), ulr.addr.eq(pidx)]
+                    m.d.sync += rng.eq(rng_next)
+                    with m.If(pidx < ul_n):
+                        m.d.sync += [p_idx.eq(pidx), st.eq(S.S1)]
             with m.Case(S.S1):
                 m.d.comb += cmr.addr.eq(ulr.data)
                 m.d.sync += [p_ci.eq(ulr.data), st.eq(S.S2)]
@@ -1343,25 +1379,36 @@ class Solver(Elaboratable):
                     m.d.sync += st.eq(S.S_RM)
                 with m.Else():
                     m.d.sync += [it_a.eq(self.astart + Cat(cmr.data[14], p_ci)), p_sum.eq(0), p_j.eq(0),
-                                 it_ret.eq(S.PW), st.eq(S.IT0)]
+                                 pv.eq(0), it_ret.eq(S.PW), st.eq(S.IT0)]
             with m.Case(S.S_RM):
                 m.d.comb += [ulw.addr.eq(p_idx), ulw.data.eq(ulr.data), ulw.en.eq(1),
                              cmw.addr.eq(p_ci), cmw.data.eq(Cat(p_cm[0:13], Const(0, 1), p_cm[14])), cmw.en.eq(1)]
                 m.d.sync += [ul_n.eq(ul_n - 1), st.eq(S.S0)]
-
-            def pw_end():
-                m.d.sync += [p_r.eq((p_rhi * p_sum) >> 16), p_j2.eq(0), st.eq(S.PCH)]
             with m.Case(S.PW):
-                it_body(S.PW, pw_end)
-                with m.If((it_n != 0) & (it_k != 0)):
-                    m.d.comb += svr.addr.eq(var(it_lit))
-                    m.d.sync += [it_l.eq(it_lit), st.eq(S.PW2)]
-            with m.Case(S.PW2):
+                # pipelined: B = weight of the literal read last cycle, A = read the next literal
                 b_ = svr.data[0:BRB]
-                w_ = wrom[Mux(b_ > 15, 15, b_[0:4])]
-                m.d.sync += [cand[p_j].eq(var(it_l)), wt[p_j].eq(w_), p_sum.eq(p_sum + w_),
-                             p_j.eq(p_j + 1), st.eq(S.PW)]
-                it_next()
+                bi_ = Mux(b_ > 15, 15, b_[0:4])
+                w_ = Mux(sls_k4, wroml[bi_], wrom[bi_])
+                with m.If(pv):
+                    m.d.sync += [cand[p_j].eq(var(pl)), wt[p_j].eq(w_), p_sum.eq(p_sum + w_),
+                                 p_j.eq(p_j + 1)]
+                m.d.comb += svr.addr.eq(var(it_lit))
+                m.d.sync += [pv.eq(0), pl.eq(it_lit)]
+                with m.If((it_n != 0) & (it_k != 0)):
+                    m.d.sync += pv.eq(1)
+                    it_next()
+                with m.Elif(it_n != 0):
+                    m.d.sync += [it_ret.eq(S.PW), st.eq(S.IT_F)]
+                with m.Elif(~pv):
+                    m.d.sync += st.eq(S.PSEL)
+            with m.Case(S.PSEL):
+                # r uniform in [0, p_sum) by rejection sampling
+                psm = Signal(16)
+                m.d.comb += psm.eq(smear(p_sum - 1, 16))
+                rr = rng[0:16] & psm
+                m.d.sync += rng.eq(rng_next)
+                with m.If(rr < p_sum):
+                    m.d.sync += [p_r.eq(rr), p_j2.eq(0), st.eq(S.PCH)]
             with m.Case(S.PCH):
                 with m.If((p_r < wt[p_j2]) | (p_j2 == p_j - 1)):
                     m.d.sync += [xv.eq(cand[p_j2]), st.eq(S.X0)]
@@ -1379,50 +1426,56 @@ class Solver(Elaboratable):
                 m.d.comb += osr.addr.eq(Cat(Const(0, 1), xv) + 2)
                 m.d.sync += [vmid.eq(osr.data), st.eq(S.X3)]
             with m.Case(S.X3):
-                m.d.sync += [vend.eq(osr.data), q1.eq(0), q2.eq(0), q3.eq(0), st.eq(S.YA)]
+                m.d.sync += [vend.eq(osr.data), q1.eq(0), q2.eq(0), q3.eq(0), q4.eq(0),
+                             lcm_v.eq(0), lsv_v.eq(0), st.eq(S.YA)]
             with m.Case(S.YA):
-                # t0: read occ[vo]
+                # occurrence visits, 1 per cycle: s0 occ read, s1 clause-meta read,
+                # s2 meta update (+forward), s3 break read, s4 break write (+forward)
+                # s0
                 nv1 = vo < vend
                 m.d.comb += ocr.addr.eq(vo)
                 m.d.sync += [q1.eq(nv1), inc1.eq((vo < vmid) == xa)]
                 with m.If(nv1):
                     m.d.sync += vo.eq(vo + 1)
-                # t2: update clause meta, choose the break-count update
-                tc_ = cmr.data[0:4]
-                cr_ = cmr.data[4:13]
-                fg_ = cmr.data[13]
-                ncr = cr_ ^ xv
-                m.d.sync += q3.eq(0)
-                with m.If(q2):
-                    with m.If(inc2):
-                        m.d.comb += [cmw.addr.eq(ci2), cmw.data.eq(Cat((tc_ + 1)[:4], ncr[:9], fg_, cmr.data[14])), cmw.en.eq(1)]
-                        with m.If(tc_ == 0):
-                            m.d.comb += svr.addr.eq(xv)
-                            m.d.sync += [nunsat.eq(nunsat - 1), q3.eq(1), u3.eq(xv), d3.eq(1)]
-                        with m.Elif(tc_ == 1):
-                            m.d.comb += svr.addr.eq(cr_)
-                            m.d.sync += [q3.eq(1), u3.eq(cr_), d3.eq(0)]
-                    with m.Else():
-                        m.d.comb += [cmw.addr.eq(ci2), cmw.data.eq(Cat((tc_ - 1)[:4], ncr[:9], fg_ | (tc_ == 1), cmr.data[14])),
-                                     cmw.en.eq(1)]
-                        with m.If(tc_ == 1):
-                            m.d.comb += [svr.addr.eq(xv), ulw.addr.eq(ul_n), ulw.data.eq(ci2),
-                                         ulw.en.eq(~fg_)]
-                            m.d.sync += [nunsat.eq(nunsat + 1), q3.eq(1), u3.eq(xv), d3.eq(0)]
-                            with m.If(~fg_):
-                                m.d.sync += ul_n.eq(ul_n + 1)
-                        with m.Elif(tc_ == 2):
-                            m.d.comb += svr.addr.eq(ncr)
-                            m.d.sync += [q3.eq(1), u3.eq(ncr), d3.eq(1)]
-                m.d.sync += st.eq(S.YB)
-            with m.Case(S.YB):
-                # t1: read clause meta
+                # s1
                 m.d.comb += cmr.addr.eq(ocr.data)
                 m.d.sync += [ci2.eq(ocr.data), q2.eq(q1), inc2.eq(inc1)]
-                # t3: break count write
-                m.d.comb += [svw.addr.eq(u3), svw.data.eq(Mux(d3, svr.data + 1, svr.data - 1)),
-                             svw.en.eq(q3)]
-                m.d.sync += st.eq(Mux(q1, S.YA, S.S0))
+                # s2
+                cmd = Signal(15)
+                m.d.comb += cmd.eq(Mux(lcm_v & (lcm_ci == ci2), lcm_d, cmr.data))
+                tc_ = cmd[0:4]
+                cr_ = cmd[4:13]
+                fg_ = cmd[13]
+                ncr = cr_ ^ xv[:9]
+                ncm = Signal(15)
+                m.d.comb += [cmw.addr.eq(ci2), cmw.data.eq(ncm), cmw.en.eq(q2)]
+                m.d.sync += [lcm_v.eq(q2), lcm_ci.eq(ci2), lcm_d.eq(ncm), q3.eq(0)]
+                with m.If(inc2):
+                    m.d.comb += ncm.eq(Cat((tc_ + 1)[:4], ncr, fg_, cmd[14]))
+                    with m.If(q2 & (tc_ == 0)):
+                        m.d.sync += [nunsat.eq(nunsat - 1), q3.eq(1), u3.eq(xv), d3.eq(1)]
+                    with m.Elif(q2 & (tc_ == 1)):
+                        m.d.sync += [q3.eq(1), u3.eq(cr_), d3.eq(0)]
+                with m.Else():
+                    m.d.comb += ncm.eq(Cat((tc_ - 1)[:4], ncr, fg_ | (tc_ == 1), cmd[14]))
+                    with m.If(q2 & (tc_ == 1)):
+                        m.d.comb += [ulw.addr.eq(ul_n), ulw.data.eq(ci2), ulw.en.eq(~fg_)]
+                        m.d.sync += [nunsat.eq(nunsat + 1), q3.eq(1), u3.eq(xv), d3.eq(0)]
+                        with m.If(~fg_):
+                            m.d.sync += ul_n.eq(ul_n + 1)
+                    with m.Elif(q2 & (tc_ == 2)):
+                        m.d.sync += [q3.eq(1), u3.eq(ncr), d3.eq(1)]
+                # s3
+                m.d.comb += svr.addr.eq(u3)
+                m.d.sync += [q4.eq(q3), u4.eq(u3), d4.eq(d3)]
+                # s4
+                svd = Mux(lsv_v & (lsv_u == u4), lsv_d, svr.data)
+                nsv = Signal(BRB + 1)
+                m.d.comb += [nsv.eq(Mux(d4, svd + 1, svd - 1)),
+                             svw.addr.eq(u4), svw.data.eq(nsv), svw.en.eq(q4)]
+                m.d.sync += [lsv_v.eq(q4), lsv_u.eq(u4), lsv_d.eq(nsv)]
+                with m.If(~nv1 & ~q1 & ~q2 & ~q3 & ~q4):
+                    m.d.sync += st.eq(S.S0)
             # --- SLS found a model: copy it into the val memory, then the self-check ---
             with m.Case(S.OUT):
                 zav = Signal()
