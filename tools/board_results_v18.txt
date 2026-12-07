@@ -24,3 +24,144 @@ MRB0-040 result=TIMEOUT cycles=75043499067 seconds=1000.580 model=- info=0
 MRB0-049 result=SAT cycles=1102287060 seconds=14.697 model=ok info=0
 MRB0-052 result=SAT cycles=1441062 seconds=0.019 model=ok info=0
 MRB0-058 result=SAT cycles=56111221 seconds=0.748 model=ok info=0
+# chunk exit 1 : MRB0-061 MRB0-062 MRB0-066 MRB0-068 MRB0-074 MRB0-076
+MRB0-061 result=SAT cycles=1118556315 seconds=14.914 model=ok info=0
+MRB0-062 result=SAT cycles=11256695 seconds=0.150 model=ok info=0
+MRB0-066 result=SAT cycles=1221084 seconds=0.016 model=ok info=0
+MRB0-068.cnf.xz result=ERROR ConnectionError: Connection to your board lost during read of 1 words at 0x28 (server closed with 1012: ). The operation may or may not have run on the FPGA.
+MRB0-074.cnf.xz result=ERROR ConnectionError: Couldn't open a WebSocket to your board (HTTP 502). If your network blocks WebSockets, use HTTP instead: App(..., transport="http") or MRG_TRANSPORT=http.
+MRB0-076.cnf.xz result=ERROR ConnectionError: Couldn't open a WebSocket to your board (HTTP 502). If your network blocks WebSockets, use HTTP instead: App(..., transport="http") or MRG_TRANSPORT=http.
+# chunk exit 1 : MRB0-084 MRB0-086 MRB0-088 MRB0-089 MRB0-090 MRB0-094
+# WARNING: no release seen, running mrg reset
+Traceback (most recent call last):
+  File "/home/agent/venv/bin/mrg", line 8, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_cli.py", line 1382, in main
+    dispatch[args.cmd](args)
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_cli.py", line 828, in cmd_reset
+    target = _target(args, api_key, api_url)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_cli.py", line 476, in _target
+    return _resolve_session(getattr(args, "session", None), api_key, api_url)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_cli.py", line 420, in _resolve_session
+    _request_failed(exc)
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_cli.py", line 404, in _request_failed
+    raise exc
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_cli.py", line 418, in _resolve_session
+    sessions = _client.list_sessions(api_key, api_url)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_client.py", line 564, in list_sessions
+    resp.raise_for_status()
+  File "/home/agent/venv/lib/python3.12/site-packages/requests/models.py", line 1167, in raise_for_status
+    raise HTTPError(http_error_msg, response=self)
+requests.exceptions.HTTPError: 502 Server Error: Bad Gateway for url: https://api.manhattanreasoning.com/sessions
+# chunk exit 1 : MRB0-100 MRB0-101 MRB0-102 MRB0-106 MRB0-111 MRB0-112
+# WARNING: no release seen, running mrg reset
+Traceback (most recent call last):
+  File "/home/agent/venv/bin/mrg", line 8, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_cli.py", line 1382, in main
+    dispatch[args.cmd](args)
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_cli.py", line 828, in cmd_reset
+    target = _target(args, api_key, api_url)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_cli.py", line 476, in _target
+    return _resolve_session(getattr(args, "session", None), api_key, api_url)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_cli.py", line 420, in _resolve_session
+    _request_failed(exc)
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_cli.py", line 404, in _request_failed
+    raise exc
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_cli.py", line 418, in _resolve_session
+    sessions = _client.list_sessions(api_key, api_url)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_client.py", line 564, in list_sessions
+    resp.raise_for_status()
+  File "/home/agent/venv/lib/python3.12/site-packages/requests/models.py", line 1167, in raise_for_status
+    raise HTTPError(http_error_msg, response=self)
+requests.exceptions.HTTPError: 502 Server Error: Bad Gateway for url: https://api.manhattanreasoning.com/sessions
+# chunk exit 1 : MRB0-130 MRB0-148 MRB0-149 MRB0-155 MRB0-156 MRB0-172
+# WARNING: no release seen, running mrg reset
+Traceback (most recent call last):
+  File "/home/agent/venv/bin/mrg", line 8, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_cli.py", line 1382, in main
+    dispatch[args.cmd](args)
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_cli.py", line 828, in cmd_reset
+    target = _target(args, api_key, api_url)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_cli.py", line 476, in _target
+    return _resolve_session(getattr(args, "session", None), api_key, api_url)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_cli.py", line 420, in _resolve_session
+    _request_failed(exc)
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_cli.py", line 404, in _request_failed
+    raise exc
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_cli.py", line 418, in _resolve_session
+    sessions = _client.list_sessions(api_key, api_url)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_client.py", line 564, in list_sessions
+    resp.raise_for_status()
+  File "/home/agent/venv/lib/python3.12/site-packages/requests/models.py", line 1167, in raise_for_status
+    raise HTTPError(http_error_msg, response=self)
+requests.exceptions.HTTPError: 502 Server Error: Bad Gateway for url: https://api.manhattanreasoning.com/sessions
+# chunk exit 1 : MRB0-173 MRB0-174 MRB0-177 MRB0-186 MRB0-195 MRB0-196
+# WARNING: no release seen, running mrg reset
+Traceback (most recent call last):
+  File "/home/agent/venv/bin/mrg", line 8, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_cli.py", line 1382, in main
+    dispatch[args.cmd](args)
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_cli.py", line 828, in cmd_reset
+    target = _target(args, api_key, api_url)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_cli.py", line 476, in _target
+    return _resolve_session(getattr(args, "session", None), api_key, api_url)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_cli.py", line 420, in _resolve_session
+    _request_failed(exc)
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_cli.py", line 404, in _request_failed
+    raise exc
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_cli.py", line 418, in _resolve_session
+    sessions = _client.list_sessions(api_key, api_url)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_client.py", line 564, in list_sessions
+    resp.raise_for_status()
+  File "/home/agent/venv/lib/python3.12/site-packages/requests/models.py", line 1167, in raise_for_status
+    raise HTTPError(http_error_msg, response=self)
+requests.exceptions.HTTPError: 502 Server Error: Bad Gateway for url: https://api.manhattanreasoning.com/sessions
+# chunk exit 1 : MRB0-206 MRB1-7aaf3275cbe2 MRB1-7c20b454847c MRB1-80323cb8c560 MRB1-814334f13f46 MRB1-994783ef4ed3
+# WARNING: no release seen, running mrg reset
+Traceback (most recent call last):
+  File "/home/agent/venv/bin/mrg", line 8, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_cli.py", line 1382, in main
+    dispatch[args.cmd](args)
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_cli.py", line 828, in cmd_reset
+    target = _target(args, api_key, api_url)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_cli.py", line 476, in _target
+    return _resolve_session(getattr(args, "session", None), api_key, api_url)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_cli.py", line 420, in _resolve_session
+    _request_failed(exc)
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_cli.py", line 404, in _request_failed
+    raise exc
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_cli.py", line 418, in _resolve_session
+    sessions = _client.list_sessions(api_key, api_url)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/agent/venv/lib/python3.12/site-packages/manhattan_reasoning_gym/_client.py", line 564, in list_sessions
+    resp.raise_for_status()
+  File "/home/agent/venv/lib/python3.12/site-packages/requests/models.py", line 1167, in raise_for_status
+    raise HTTPError(http_error_msg, response=self)
+requests.exceptions.HTTPError: 502 Server Error: Bad Gateway for url: https://api.manhattanreasoning.com/sessions
+# chunk exit 1 : MRB1-b5aaab86d168 MRB1-e234484c7f5f
+# WARNING: no release seen, running mrg reset
+reset job queued: 04ccaa70-c592-416f-a0a9-c043af03d4d9
+# SWEEP DONE
