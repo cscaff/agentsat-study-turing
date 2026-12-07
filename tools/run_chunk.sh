@@ -3,6 +3,7 @@
 # Takes up to N (default 6) instances from QUEUEFILE (space/newline separated), runs them
 # (BOARD_SOLVER etc. pass through), appends results to OUTFILE, puts instances without a result
 # back at the front of the queue, appends board UNSATs to QUEUEFILE.checks, then commits and pushes.
+# Clock/solver: BOARD_MHZ=78 BOARD_SOLVER=solver19a tools/run_chunk.sh ... (passed to board_run.py).
 # A transient failure (502/connection) is retried within this command only if time allows.
 cd "$(dirname "$0")/.." || exit 1
 OUT=$1; Q=$2; N=${3:-6}

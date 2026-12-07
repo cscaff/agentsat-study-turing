@@ -2,6 +2,7 @@
 
     BOARD_INSTANCES="MRB0-047 MRB0-083" BOARD_LIMIT=1000 mrg run tools/board_run.py
     BOARD_SOLVER=solver18 ... builds solver18.py instead of solver.py.
+    BOARD_MHZ=78 sets the design clock (default 75 MHz; BOARD_CLK=<Hz> also works).
     (or: python tools/board_run.py [--limit S] MRB0-047 /path/x.cnf ...)
 
 Builds design.py + solver.py at 75 MHz with the solve-cycle counter (as the site does),
@@ -18,7 +19,8 @@ import time
 import manhattan_reasoning_gym as mrg
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CLK = int(os.environ.get("BOARD_CLK", "75000000"))
+CLK = (int(float(os.environ["BOARD_MHZ"]) * 1e6) if os.environ.get("BOARD_MHZ")
+       else int(os.environ.get("BOARD_CLK", "75000000")))
 W = 4  # byte address per word
 CTRL, STATUS, RESULT, NVARS, NCLAUSES, NLITS, LOAD, MODEL = (i * W for i in range(8))
 CYC_LO, CYC_HI, INFO = 10 * W, 11 * W, 15 * W
@@ -32,8 +34,9 @@ if os.environ.get("BOARD_SOLVER"):  # e.g. solver18: stage design.py + solverN.p
     shutil.copy(DESIGN, stage)
     shutil.copy(os.path.join(ROOT, os.environ["BOARD_SOLVER"] + ".py"), os.path.join(stage, "solver.py"))
     DESIGN = os.path.join(stage, "design.py")
-app = mrg.App("board_run", design=DESIGN, sys_clk_freq=CLK,
-              solve_cycle_counter=True)
+# one build folder per solver/clock, so switching back and forth reuses builds
+BUILD_DIR = os.path.join(ROOT, "build", f"board_run_{os.environ.get('BOARD_SOLVER', 'solver')}_{CLK // 1000000}")
+app = mrg.App("board_run", design=DESIGN, sys_clk_freq=CLK, solve_cycle_counter=True, build_dir=BUILD_DIR)
 
 
 def read_cnf(path):
