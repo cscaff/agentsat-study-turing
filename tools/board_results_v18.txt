@@ -10,3 +10,10 @@ MRB1-5c8f4e54e195 result=SAT cycles=21308677890 seconds=284.116 model=ok info=0
 MRB1-5457c05649be result=SAT cycles=39949413912 seconds=532.659 model=ok info=0
 MRB0-027 result=TIMEOUT cycles=75068298675 seconds=1000.911 model=- info=0
 MRB0-059 result=SAT cycles=6090390309 seconds=81.205 model=ok info=0
+# chunk exit 0 : MRB0-001 MRB0-009 MRB0-017 MRB0-018 MRB0-023 MRB0-034
+MRB0-001 result=TIMEOUT cycles=75032235213 seconds=1000.430 model=- info=0
+MRB0-009 result=SAT cycles=592657245 seconds=7.902 model=ok info=0
+MRB0-017 result=TIMEOUT cycles=75047070621 seconds=1000.628 model=- info=0
+MRB0-018 result=TIMEOUT cycles=75015978390 seconds=1000.213 model=- info=0
+MRB0-023 result=TIMEOUT cycles=75023753370 seconds=1000.317 model=- info=0
+MRB0-034 result=SAT cycles=1628454 seconds=0.022 model=ok info=0
