@@ -172,3 +172,6 @@ MRB0-074 result=TIMEOUT cycles=75013135152 seconds=1000.175 model=- info=0
 MRB0-076 result=TIMEOUT cycles=75039436452 seconds=1000.526 model=- info=0
 MRB0-084 result=TIMEOUT cycles=75006515400 seconds=1000.087 model=- info=0
 # transient failure, MRB0-086 MRB0-088 left; retry in 10 min
+# chunk exit 0 attempt 1 : MRB0-086 MRB0-088
+MRB0-086 result=TIMEOUT cycles=75036885600 seconds=1000.492 model=- info=0
+MRB0-088 result=TIMEOUT cycles=75020851335 seconds=1000.278 model=- info=0
