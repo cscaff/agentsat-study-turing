@@ -1,5 +1,6 @@
 // Hardware-faithful probSAT model for solver12 (integer weights, xorshift32, cached break counts).
-// usage: hwsls file.cnf cb(<0: WalkSAT/SKC with noise -cb) maxflips seed [wbits] [cb_long: cb for clauses with > 3 literals] [alt: if > 0, switch between the two tables every alt flips] [restart unit: Luby restarts (fresh random assignment)]
+// (WalkSAT mode removed from the main loop in the lag version; use git history)
+// usage: hwsls file.cnf cb(<0: WalkSAT/SKC with noise -cb) maxflips seed [wbits] [cb_long: cb for clauses with > 3 literals] [alt: if > 0, switch between the two tables every alt flips] [restart unit: Luby restarts (fresh random assignment)] [lag 0/1]
 // prints SAT/FAIL, flips, occurrence visits (for cycle estimates)
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,21 +39,24 @@ restart:
   for (int b = 0; b < 16; b++) { W[b] = (uint32_t)floor(((1 << wb) - 1) * pow(1 + b, -cb) + 0.5); if (!W[b]) W[b] = 1;
     WL[b] = (uint32_t)floor(((1 << wb) - 1) * pow(1 + b, -cbl) + 0.5); if (!WL[b]) WL[b] = 1; }
   long visits = 0; long alt = argc > 7 ? atol(argv[7]) : 0;
+  int lag = argc > 9 ? atoi(argv[9]) : 0;   /* 1: next flip's pick (clause + weights + choice) is made
+                                               before the current flip is applied (overlap model) */
+  int have_p = 0, vp = 0, jp = 0; long fresh = 0;
+#define PICK(J, V) do { \
+    int j_ = ul[(uint64_t)rnd() * nu >> 32]; int k = cs[j_ + 1] - cs[j_]; uint32_t w[64], sum = 0; \
+    for (int i_ = 0; i_ < k; i_++) { int b = brk[abs(cl[cs[j_] + i_])]; w[i_] = ((alt ? (fl / alt) & 1 : k > 3) ? WL : W)[b > 15 ? 15 : b]; sum += w[i_]; } \
+    int i = 0; uint32_t r = (uint64_t)rnd() * sum >> 32; for (; i < k - 1; i++) { if (r < w[i]) break; r -= w[i]; } \
+    J = j_; V = abs(cl[cs[j_] + i]); } while (0)
   for (long fl = 0; total + fl < maxf0; fl++) {
-    if (!nu) { printf("SAT flips=%ld visits=%ld\n", total + fl, visits); return 0; }
+    if (!nu) { printf("SAT flips=%ld visits=%ld fresh=%ld\n", total + fl, visits, fresh); return 0; }
     if (ru && fl >= rnext) { total += fl; goto restart; }
-    int j = ul[(uint64_t)rnd() * nu >> 32]; int k = cs[j + 1] - cs[j]; uint32_t w[64], sum = 0;
-    for (int i = 0; i < k; i++) { int b = brk[abs(cl[cs[j] + i])]; w[i] = ((alt ? (fl / alt) & 1 : k > 3) ? WL : W)[b > 15 ? 15 : b]; sum += w[i]; }
-    int i = 0;
-    if (cb < 0) { /* WalkSAT/SKC, noise = -cb: freebie, else noise random, else min break (random tie) */
-      int bmin = 1 << 30, nmin = 0, bb[64];
-      for (int t = 0; t < k; t++) { bb[t] = brk[abs(cl[cs[j] + t])]; if (bb[t] < bmin) { bmin = bb[t]; nmin = 0; } if (bb[t] == bmin) nmin++; }
-      if (bmin > 0 && (rnd() >> 8) < (uint32_t)(-cb * (1 << 24))) i = (uint64_t)rnd() * k >> 32;
-      else { int pick = (uint64_t)rnd() * nmin >> 32; for (i = 0; i < k; i++) if (bb[i] == bmin && pick-- == 0) break; }
-    } else {
-    uint32_t r = (uint64_t)rnd() * sum >> 32; for (; i < k - 1; i++) { if (r < w[i]) break; r -= w[i]; }
-    }
-    int v = abs(cl[cs[j] + i]); int tl = a[v] ? v : -v; a[v] ^= 1;
+    int j, v;
+    if (have_p && tc[jp] == 0) { j = jp; v = vp; }
+    else { PICK(j, v); fresh++; }
+    have_p = 0;
+    if (lag && nu) { PICK(jp, vp); have_p = 1; }
+    (void)j;
+    int tl = a[v] ? v : -v; a[v] ^= 1;
     int lf = LI(tl), lt = LI(-tl);
     for (int o = os[lt]; o < os[lt + 1]; o++) { int q = occ[o]; visits++;
       if (tc[q] == 0) { int m = up[q]; ul[m] = ul[--nu]; up[ul[m]] = m; brk[v]++; }
