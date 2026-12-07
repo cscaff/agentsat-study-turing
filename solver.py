@@ -1,4 +1,9 @@
-"""Team Turing CDCL SAT solver, v17 = v16 with larger SLS caps (<= 1022 vars, <= 12288 original
+"""Team Turing CDCL SAT solver, v18 = v17 with a 3:1 SLS:CDCL slice ratio when the instance is
+SLS-eligible, has > 510 vars and a clause with >= 4 literals (k=6 family); 1:1 otherwise.
+
+v17 notes:
+
+v17 = v16 with larger SLS caps (<= 1022 vars, <= 12288 original
 arena words / 6144 clause indices, <= 16384 literal occurrences) for the k=6 random family.
 
 v16 notes:
@@ -119,6 +124,7 @@ SLS_MAXV = 1022         # SLS variable cap (literal index < 2048)
 NLIT = 2048
 SLS_MAXW = 12288        # SLS cap on original clause arena words (clause index < 6144)
 SCB = 13                # SLS clause index bits
+SLS_WIDE_V = 510        # above this (and with a clause of >= 4 literals): SLS:CDCL slices 3:1
 SCD = 6144              # clause-indexed SLS memories: 4096 + 2048 entries
 SLS_MAXL = 16384        # SLS cap on literal occurrences
 OCB = 15                # occurrence index bits (0..16384)
@@ -455,10 +461,15 @@ class Solver(Elaboratable):
         sls_built = Signal()
         sls_nl = Signal(OCB + 1)
         sls_long = Signal()
-        sl_cnt = Signal(self.slice_bits + 1)
-        sl_exp = Signal()
-        m.d.comb += sl_exp.eq(sl_cnt[self.slice_bits])
-        with m.If(~sl_exp):
+        sl_cnt = Signal(self.slice_bits + 2)
+        sl_exp = Signal()           # CDCL slice over (2**slice_bits cycles)
+        sl_exp3 = Signal()          # 3 slices over
+        sl_exp_s = Signal()         # SLS slice over: 3x longer for sls_wide instances
+        sls_wide = Signal()         # SLS-eligible, > SLS_WIDE_V vars and some clause >= 4 literals
+        m.d.comb += [sl_exp.eq(sl_cnt[self.slice_bits:] != 0),
+                     sl_exp3.eq(sl_cnt[self.slice_bits:] == 3),
+                     sl_exp_s.eq(Mux(sls_wide, sl_exp3, sl_exp))]
+        with m.If(~sl_exp3):
             m.d.sync += sl_cnt.eq(sl_cnt + 1)
         zi = Signal(11)
         z_v = Signal()
@@ -689,6 +700,7 @@ class Solver(Elaboratable):
                             trail_len.eq(0), ui.eq(0), dl.eq(0), qhead.eq(0),
                             hn.eq(nvars), inc_r.eq(1 << INC_FRAC),
                             rng.eq(0x2545F491), sls_built.eq(0), sl_cnt.eq(0),
+                            sls_wide.eq((self.nvars > SLS_WIDE_V) & sls_k4),
                             sls_ok.eq((nunits == 0) & (self.nvars <= SLS_MAXV) & (sls_nl <= self.sls_maxl)
                                       & ~sls_long & ((ld_c - self.astart) <= SLS_MAXW)),
                             rs_cnt.eq(0), lu_u.eq(1), lu_v.eq(1),
@@ -1414,7 +1426,7 @@ class Solver(Elaboratable):
             with m.Case(S.S0):
                 with m.If(nunsat == 0):
                     m.d.sync += [zi.eq(1), z_v.eq(0), st.eq(S.OUT)]
-                with m.Elif(sl_exp & (self.dbg_sls_only == 0)):
+                with m.Elif(sl_exp_s & (self.dbg_sls_only == 0)):
                     m.d.sync += [sl_cnt.eq(0), st.eq(S.D_0)]
                 with m.Else():
                     # uniform index in [0, ul_n) by rejection sampling with a power-of-2 mask
