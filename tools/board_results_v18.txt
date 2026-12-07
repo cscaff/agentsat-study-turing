@@ -189,3 +189,11 @@ MRB0-112 result=TIMEOUT cycles=75067023135 seconds=1000.894 model=- info=0
 # transient failure, deferred to next command: MRB0-130 MRB0-148 MRB0-149
 # chunk exit 1 attempt 0 : MRB0-130 MRB0-148 MRB0-149 MRB0-155 MRB0-156 MRB0-172
 # transient failure, deferred to next command: MRB0-130 MRB0-148 MRB0-149 MRB0-155 MRB0-156 MRB0-172
+# board service outage: WebSocket 502 / 1012 'service restart' at ~14:50 UTC 2026-12-07 (release also 502'd); retrying 15:44 UTC with MRG_TRANSPORT=http
+# chunk exit 124 attempt 0 : MRB0-130 MRB0-148 MRB0-149 MRB0-155 MRB0-156 MRB0-172
+MRB0-130 result=TIMEOUT cycles=75318367452 seconds=1004.245 model=- info=0
+MRB0-148 result=TIMEOUT cycles=75249262626 seconds=1003.324 model=- info=0
+MRB0-149 result=TIMEOUT cycles=75242558151 seconds=1003.234 model=- info=0
+MRB0-155 result=TIMEOUT cycles=75349093005 seconds=1004.655 model=- info=0
+MRB0-156 result=TIMEOUT cycles=75495012249 seconds=1006.600 model=- info=0
+# failure (not retried): MRB0-172: 
