@@ -197,3 +197,9 @@ MRB0-149 result=TIMEOUT cycles=75242558151 seconds=1003.234 model=- info=0
 MRB0-155 result=TIMEOUT cycles=75349093005 seconds=1004.655 model=- info=0
 MRB0-156 result=TIMEOUT cycles=75495012249 seconds=1006.600 model=- info=0
 # failure (not retried): MRB0-172: 
+# chunk exit 0 attempt 0 : MRB0-172 MRB0-173 MRB0-174 MRB0-177 MRB0-186
+MRB0-172 result=TIMEOUT cycles=75074502915 seconds=1000.993 model=- info=0
+MRB0-173 result=TIMEOUT cycles=75049267998 seconds=1000.657 model=- info=0
+MRB0-174 result=TIMEOUT cycles=75029506302 seconds=1000.393 model=- info=0
+MRB0-177 result=TIMEOUT cycles=75040994805 seconds=1000.547 model=- info=0
+MRB0-186 result=TIMEOUT cycles=75018745818 seconds=1000.250 model=- info=0
