@@ -1,6 +1,7 @@
 """Run instances on a real board through the register map, with a long time limit.
 
     BOARD_INSTANCES="MRB0-047 MRB0-083" BOARD_LIMIT=1000 mrg run tools/board_run.py
+    BOARD_SOLVER=solver18 ... builds solver18.py instead of solver.py.
     (or: python tools/board_run.py [--limit S] MRB0-047 /path/x.cnf ...)
 
 Builds design.py + solver.py at 75 MHz with the solve-cycle counter (as the site does),
@@ -23,7 +24,15 @@ CTRL, STATUS, RESULT, NVARS, NCLAUSES, NLITS, LOAD, MODEL = (i * W for i in rang
 CYC_LO, CYC_HI, INFO = 10 * W, 11 * W, 15 * W
 WINDOW = 256 * W
 
-app = mrg.App("board_run", design=os.path.join(ROOT, "design.py"), sys_clk_freq=CLK,
+DESIGN = os.path.join(ROOT, "design.py")
+if os.environ.get("BOARD_SOLVER"):  # e.g. solver18: stage design.py + solverN.py as solver.py
+    import shutil
+    stage = os.path.join(ROOT, "build", "board_stage_" + os.environ["BOARD_SOLVER"])
+    os.makedirs(stage, exist_ok=True)
+    shutil.copy(DESIGN, stage)
+    shutil.copy(os.path.join(ROOT, os.environ["BOARD_SOLVER"] + ".py"), os.path.join(stage, "solver.py"))
+    DESIGN = os.path.join(stage, "design.py")
+app = mrg.App("board_run", design=DESIGN, sys_clk_freq=CLK,
               solve_cycle_counter=True)
 
 
