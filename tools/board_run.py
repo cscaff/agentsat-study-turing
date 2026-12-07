@@ -135,6 +135,9 @@ def main(argv=None):
         for p in paths:
             try:
                 run_one(p, limit, hz)
+            except ConnectionError as e:  # board link gone: end this session (caller may retry)
+                print(f"{os.path.basename(p)} result=ERROR {type(e).__name__}: {e}", flush=True)
+                raise
             except Exception as e:  # keep going with the next instance
                 print(f"{os.path.basename(p)} result=ERROR {type(e).__name__}: {e}", flush=True)
         app.write(CTRL, 2)
