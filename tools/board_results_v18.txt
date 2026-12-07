@@ -166,3 +166,9 @@ requests.exceptions.HTTPError: 502 Server Error: Bad Gateway for url: https://ap
 reset job queued: 04ccaa70-c592-416f-a0a9-c043af03d4d9
 # SWEEP DONE
 # rerun of instances lost to the 502 outage, started 2026-12-07T06:52:46Z
+# chunk exit 1 attempt 0 : MRB0-068 MRB0-074 MRB0-076 MRB0-084 MRB0-086 MRB0-088
+MRB0-068 result=TIMEOUT cycles=75066053256 seconds=1000.881 model=- info=0
+MRB0-074 result=TIMEOUT cycles=75013135152 seconds=1000.175 model=- info=0
+MRB0-076 result=TIMEOUT cycles=75039436452 seconds=1000.526 model=- info=0
+MRB0-084 result=TIMEOUT cycles=75006515400 seconds=1000.087 model=- info=0
+# transient failure, MRB0-086 MRB0-088 left; retry in 10 min
