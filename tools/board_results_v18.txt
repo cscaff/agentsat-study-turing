@@ -187,3 +187,5 @@ MRB0-106 result=TIMEOUT cycles=75045791994 seconds=1000.611 model=- info=0
 MRB0-111 result=TIMEOUT cycles=75037698360 seconds=1000.503 model=- info=0
 MRB0-112 result=TIMEOUT cycles=75067023135 seconds=1000.894 model=- info=0
 # transient failure, deferred to next command: MRB0-130 MRB0-148 MRB0-149
+# chunk exit 1 attempt 0 : MRB0-130 MRB0-148 MRB0-149 MRB0-155 MRB0-156 MRB0-172
+# transient failure, deferred to next command: MRB0-130 MRB0-148 MRB0-149 MRB0-155 MRB0-156 MRB0-172

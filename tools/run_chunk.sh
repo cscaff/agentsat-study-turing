@@ -11,10 +11,12 @@ all=($(cat "$Q")); todo="${all[*]:0:N}"; rest="${all[*]:N}"
 release() {
   for i in 1 2 3 4 5; do
     mrg status 2>&1 | grep -q "don't hold a board" && return 0
-    mrg reset >/dev/null 2>&1; sleep 30
+    for id in $(mrg status 2>&1 | grep -oE '^ +[0-9a-f]{8} ' | tr -d ' '); do mrg reset "$id" >/dev/null 2>&1; done
+    sleep 30
   done
   echo "# WARNING: board still held after 5 reset attempts" >> "$OUT"
 }
+release  # a late board assignment from an earlier failed run may still be held
 attempt=0
 while [ -n "$todo" ]; do
   left_s=$(( DEADLINE - $(date +%s) - 300 ))
@@ -42,6 +44,7 @@ while [ -n "$todo" ]; do
     echo "# transient failure, deferred to next command: $todo" >> "$OUT"; break
   fi
 done
+sleep 60; release  # catch a board assigned late after a failed request
 echo $todo $rest > "$Q"
 git add "$OUT" tools/run_chunk.sh tools/board_run.py tools/check_unsat.py
 git commit -q -m "board sweep v18: chunk results
