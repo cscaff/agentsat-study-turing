@@ -1,0 +1,12 @@
+# solver18 @75 MHz, 1000 s limit, board sweep started 2026-12-07T04:54:10Z
+# earlier v18 runs (2026-12-07, same build):
+MRB0-047 result=SAT cycles=2093907 seconds=0.028 model=ok info=0
+MRB0-083 result=UNSAT cycles=37835946 seconds=0.504 model=- info=0
+MRB1-3bfa92996634 result=TIMEOUT cycles=75030133983 seconds=1000.402 model=- info=0
+MRB0-152 result=SAT cycles=9173208984 seconds=122.309 model=ok info=0
+MRB0-154 result=SAT cycles=66385389963 seconds=885.139 model=ok info=0
+MRB0-151 result=SAT cycles=58770549090 seconds=783.607 model=ok info=0
+MRB1-5c8f4e54e195 result=SAT cycles=21308677890 seconds=284.116 model=ok info=0
+MRB1-5457c05649be result=SAT cycles=39949413912 seconds=532.659 model=ok info=0
+MRB0-027 result=TIMEOUT cycles=75068298675 seconds=1000.911 model=- info=0
+MRB0-059 result=SAT cycles=6090390309 seconds=81.205 model=ok info=0
