@@ -66,3 +66,10 @@ MRB0-206 result=TIMEOUT cycles=77390242512 seconds=1000.736 model=- info=0
 MRB1-5457c05649be result=SAT cycles=39949413912 seconds=516.587 model=ok info=0
 MRB1-7aaf3275cbe2 result=TIMEOUT cycles=77342060808 seconds=1000.113 model=- info=0
 MRB1-7c20b454847c result=SAT cycles=1586346 seconds=0.021 model=ok info=0
+CHECK MRB0-196 board=UNSAT known=UNSAT
+# chunk exit 0 attempt 0 : MRB1-80323cb8c560 MRB1-814334f13f46 MRB1-994783ef4ed3 MRB1-b5aaab86d168 MRB1-e234484c7f5f
+MRB1-80323cb8c560 result=TIMEOUT cycles=77378180733 seconds=1000.580 model=- info=0
+MRB1-814334f13f46 result=TIMEOUT cycles=77356728489 seconds=1000.303 model=- info=0
+MRB1-994783ef4ed3 result=TIMEOUT cycles=77399250135 seconds=1000.852 model=- info=0
+MRB1-b5aaab86d168 result=TIMEOUT cycles=77398994142 seconds=1000.849 model=- info=0
+MRB1-e234484c7f5f result=SAT cycles=69188959 seconds=0.895 model=ok info=0
