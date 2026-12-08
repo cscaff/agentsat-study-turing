@@ -22,6 +22,7 @@ sim/build/solver.Solver/Vsolver ...                         # host binary, after
 ~/venv/bin/python sim/run_tests.py bench --max-cycles 50000000 [--filter 'MRB0-0*']
 ~/venv/bin/python sim/run_tests.py expected --timeout 60   # (re)fill sim/expected.json
 ~/venv/bin/python sim/run_tests.py files a.cnf b.cnf.xz
+~/venv/bin/python sim/gen_xor.py && ~/venv/bin/python sim/run_tests.py -j 3 files sim/gen/xor/*.cnf   # 420 XOR pre-phase tests (pysat-labelled, see docstring)
 ```
 
 tb options: `--max-cycles N` (default 10M), `--idle-cap N`, `--load-gap N` (idle
