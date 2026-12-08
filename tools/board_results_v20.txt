@@ -36,3 +36,6 @@ MRB0-017 result=UNSAT cycles=238416 seconds=0.003 model=- info=0
 MRB0-018 result=UNSAT cycles=72207 seconds=0.001 model=- info=0
 MRB0-084 result=UNSAT cycles=2192547 seconds=0.028 model=- info=0
 MRB0-088 result=UNSAT cycles=1018512 seconds=0.013 model=- info=0
+# note: the 001-088 lines above are an accidental rerun (queue overlap); identical cycles to the first run
+# chunk exit 0 attempt 0 : MRB1-5c8f4e54e195
+MRB1-5c8f4e54e195 result=SAT cycles=47681200608 seconds=616.567 model=ok info=0
