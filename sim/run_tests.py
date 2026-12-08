@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 SIM = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(SIM)
-GEN = os.path.join(SIM, "gen")
+GEN = os.environ.get("SIM_GEN") or os.path.join(SIM, "gen")   # SIM_GEN: private dir for parallel runs
 EXPECTED = os.path.join(SIM, "expected.json")
 BENCH = "/srv/instances"
 
