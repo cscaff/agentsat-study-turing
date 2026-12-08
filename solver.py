@@ -1,4 +1,14 @@
-"""Team Turing CDCL SAT solver, v18 = v17 with a 3:1 SLS:CDCL slice ratio when the instance is
+"""Team Turing CDCL SAT solver, v19 = v19a with a faster SLS pipeline (same flip sequence):
+per-variable occurrence-start word (one read per flip), parity in the unsat-list entry (w0 read
+issued during the stale check), one-cycle weighted choice, next pick overlapping the visit drain.
+
+v19a notes:
+
+v19a = v18 with SLS:CDCL 7:1 (was 3:1) and the threshold at > 450 vars.
+
+v18 notes:
+
+v18 = v17 with a 3:1 SLS:CDCL slice ratio when the instance is
 SLS-eligible, has > 510 vars and a clause with >= 4 literals (k=6 family); 1:1 otherwise.
 
 v17 notes:
@@ -124,7 +134,7 @@ SLS_MAXV = 1022         # SLS variable cap (literal index < 2048)
 NLIT = 2048
 SLS_MAXW = 12288        # SLS cap on original clause arena words (clause index < 6144)
 SCB = 13                # SLS clause index bits
-SLS_WIDE_V = 510        # above this (and with a clause of >= 4 literals): SLS:CDCL slices 3:1
+SLS_WIDE_V = 450        # above this (and with a clause of >= 4 literals): SLS:CDCL slices 7:1
 SCD = 6144              # clause-indexed SLS memories: 4096 + 2048 entries
 SLS_MAXL = 16384        # SLS cap on literal occurrences
 OCB = 15                # occurrence index bits (0..16384)
@@ -188,7 +198,8 @@ class Solver(Elaboratable):
     sls_cb = SLS_CB
     sls_cb_long = SLS_CB_LONG
     sls_maxl = SLS_MAXL
-    dbg_sls_only = 0        # debug: once in SLS, never go back to CDCL
+    dbg_sls_only = 0
+    dbg_stop_flips = 0      # debug: stop after N flips with info = flip-sequence hash        # debug: once in SLS, never go back to CDCL
     maxdl = MAXDL
 
     def __init__(self):
@@ -233,7 +244,7 @@ class Solver(Elaboratable):
         vm_pos = vmr.data[ACTB:]
         # SLS memories
         svr, svw = mem("sls_var", BRB + 1, SLS_MAXV + 2)
-        osr, osw = mem("sls_os", OCB, NLIT)
+        osr, osw = mem("sls_osv", 3 * OCB, NLIT // 2)   # v19: per var {f0, f1, f2}
         # occurrence array 16384 x 13 (16Kx1 blocks, no output mux)
         oc_raddr = Signal(14)
         oc_rdata = Signal(SCB)
@@ -263,7 +274,7 @@ class Solver(Elaboratable):
                          wb.addr.eq(w.addr[:11]), wb.data.eq(w.data), wb.en.eq(w.en & w.addr[12])]
             return r, w
         cmr, cmw = split_mem("sls_cm", CMW)
-        ulr, ulw = split_mem("sls_ul", SCB)
+        ulr, ulw = split_mem("sls_ul", SCB + 1)   # v19: {parity, clause index}
 
         st = Signal(SB, init=S.CLEAR)
         dirty = Signal()
@@ -461,13 +472,13 @@ class Solver(Elaboratable):
         sls_built = Signal()
         sls_nl = Signal(OCB + 1)
         sls_long = Signal()
-        sl_cnt = Signal(self.slice_bits + 2)
+        sl_cnt = Signal(self.slice_bits + 3)
         sl_exp = Signal()           # CDCL slice over (2**slice_bits cycles)
-        sl_exp3 = Signal()          # 3 slices over
-        sl_exp_s = Signal()         # SLS slice over: 3x longer for sls_wide instances
+        sl_exp3 = Signal()          # 7 slices over (v19a: 7:1; name kept)
+        sl_exp_s = Signal()         # SLS slice over: 7x longer for sls_wide instances
         sls_wide = Signal()         # SLS-eligible, > SLS_WIDE_V vars and some clause >= 4 literals
         m.d.comb += [sl_exp.eq(sl_cnt[self.slice_bits:] != 0),
-                     sl_exp3.eq(sl_cnt[self.slice_bits:] == 3),
+                     sl_exp3.eq(sl_cnt[self.slice_bits:] == 7),
                      sl_exp_s.eq(Mux(sls_wide, sl_exp3, sl_exp))]
         with m.If(~sl_exp3):
             m.d.sync += sl_cnt.eq(sl_cnt + 1)
@@ -502,6 +513,8 @@ class Solver(Elaboratable):
         p_j2 = Signal(4)
         cand = Array(Signal(VB, name=f"cand{i}") for i in range(16))
         wt = Array(Signal(12, name=f"wt{i}") for i in range(16))
+        cw = Array(Signal(16, name=f"cw{i}") for i in range(16))   # v19: cumulative weights
+        p_par = Signal()
         wrom = Array(Const(w, 12) for w in _wrom(self.sls_cb))
         wroml = Array(Const(w, 12) for w in _wrom(self.sls_cb_long))
         sls_k4 = Signal()           # some clause has >= 4 literals: greedier weights
@@ -1310,7 +1323,7 @@ class Solver(Elaboratable):
             # ================= SLS (probSAT) =================
             # --- init: os[] = 0, sv[v] = {random value, break 0} ---
             with m.Case(S.Z0):
-                m.d.comb += [osw.addr.eq(zi), osw.data.eq(0), osw.en.eq(1),
+                m.d.comb += [osw.addr.eq(zi[:10]), osw.data.eq(0), osw.en.eq(1),
                              svw.addr.eq(zi), svw.data.eq(Cat(Const(0, BRB), rng[0])),
                              svw.en.eq(zi <= nvars)]
                 m.d.sync += [zi.eq(zi + 1), rng.eq(rng_next)]
@@ -1370,30 +1383,41 @@ class Solver(Elaboratable):
             with m.Case(S.CN):
                 it_body(S.CN, to_cw_end)
                 with m.If((it_n != 0) & (it_k != 0)):
-                    m.d.comb += osr.addr.eq(it_lit)
+                    m.d.comb += osr.addr.eq(var(it_lit))
                     m.d.sync += [it_l.eq(it_lit), st.eq(S.CN2)]
             with m.Case(S.CN2):
-                m.d.comb += [osw.addr.eq(it_l), osw.data.eq(osr.data + 1), osw.en.eq(1)]
+                f0_ = osr.data[0:OCB]
+                f1_ = osr.data[OCB:2 * OCB]
+                m.d.comb += [osw.addr.eq(var(it_l)), osw.en.eq(1),
+                             osw.data.eq(Mux(it_l[0], Cat(f0_, (f1_ + 1)[:OCB], Const(0, OCB)),
+                                             Cat((f0_ + 1)[:OCB], f1_, Const(0, OCB))))]
                 it_next()
                 m.d.sync += st.eq(S.CN)
             # prefix sums: os[j] = end of literal j's list
             with m.Case(S.PF0):
-                m.d.comb += osr.addr.eq(zi)
+                m.d.comb += osr.addr.eq(zi[:10])
                 m.d.sync += st.eq(S.PF1)
             with m.Case(S.PF1):
-                m.d.comb += [osw.addr.eq(zi), osw.data.eq(pacc + osr.data), osw.en.eq(1)]
-                m.d.sync += [pacc.eq(pacc + osr.data), zi.eq(zi + 1), st.eq(S.PF0)]
-                with m.If(zi == NLIT - 1):
+                # ends: f0 = end(2v), f1 = f2 = end(2v+1); the fill pass turns f0/f1 into starts
+                e0_ = (pacc + osr.data[0:OCB])[:OCB]
+                e1_ = (e0_ + osr.data[OCB:2 * OCB])[:OCB]
+                m.d.comb += [osw.addr.eq(zi[:10]), osw.data.eq(Cat(e0_, e1_, e1_)), osw.en.eq(1)]
+                m.d.sync += [pacc.eq(e1_), zi.eq(zi + 1), st.eq(S.PF0)]
+                with m.If(zi == NLIT // 2 - 1):
                     m.d.sync += [wa.eq(self.astart), wpass.eq(1), st.eq(S.CW0)]
             # fill: occ[--os[lit]] = clause index
             with m.Case(S.FI):
                 it_body(S.FI, to_cw_end)
                 with m.If((it_n != 0) & (it_k != 0)):
-                    m.d.comb += osr.addr.eq(it_lit)
+                    m.d.comb += osr.addr.eq(var(it_lit))
                     m.d.sync += [it_l.eq(it_lit), st.eq(S.FI2)]
             with m.Case(S.FI2):
-                p_ = osr.data - 1
-                m.d.comb += [osw.addr.eq(it_l), osw.data.eq(p_), osw.en.eq(1),
+                p_ = Signal(OCB)
+                m.d.comb += p_.eq(Mux(it_l[0], osr.data[OCB:2 * OCB], osr.data[0:OCB]) - 1)
+                m.d.comb += [osw.addr.eq(var(it_l)), osw.en.eq(1),
+                             osw.data.eq(Mux(it_l[0], Cat(osr.data[0:OCB], p_, osr.data[2 * OCB:]),
+                                             Cat(p_, osr.data[OCB:])))]
+                m.d.comb += [
                              oc_waddr.eq(p_), oc_wdata.eq(wci), oc_wen.eq(1)]
                 it_next()
                 m.d.sync += st.eq(S.FI)
@@ -1401,7 +1425,7 @@ class Solver(Elaboratable):
 
             def ev_end():
                 m.d.comb += [cmw.addr.eq(wci), cmw.data.eq(Cat(ev_tc, ev_crit[:CRB], ev_tc == 0, (wa - self.astart)[0])), cmw.en.eq(1),
-                             ulw.addr.eq(ul_n), ulw.data.eq(wci), ulw.en.eq(ev_tc == 0)]
+                             ulw.addr.eq(ul_n), ulw.data.eq(Cat(wci, (wa - self.astart)[0])), ulw.en.eq(ev_tc == 0)]
                 with m.If(ev_tc == 0):
                     m.d.sync += [ul_n.eq(ul_n + 1), nunsat.eq(nunsat + 1)]
                 m.d.sync += st.eq(Mux(ev_tc == 1, S.EV3, S.CW_END))
@@ -1436,17 +1460,20 @@ class Solver(Elaboratable):
                     with m.If(pidx < ul_n):
                         m.d.sync += [p_idx.eq(pidx), st.eq(S.S1)]
             with m.Case(S.S1):
-                m.d.comb += cmr.addr.eq(ulr.data)
-                m.d.sync += [p_ci.eq(ulr.data), st.eq(S.S2)]
+                m.d.comb += cmr.addr.eq(ulr.data[:SCB])
+                m.d.sync += [p_ci.eq(ulr.data[:SCB]), p_par.eq(ulr.data[SCB]), st.eq(S.S2)]
             with m.Case(S.S2):
+                # v19: the clause's w0 read is issued here (acts as IT0); harmless if stale
+                p_addr = self.astart + Cat(p_par, p_ci)
+                m.d.comb += ar.addr.eq(p_addr)
                 m.d.sync += p_cm.eq(cmr.data)
                 with m.If(cmr.data[0:4] != 0):
                     # satisfied: drop it from the list (swap with the last entry)
                     m.d.comb += ulr.addr.eq(ul_n - 1)
                     m.d.sync += st.eq(S.S_RM)
                 with m.Else():
-                    m.d.sync += [it_a.eq(self.astart + Cat(cmr.data[15], p_ci)), p_sum.eq(0), p_j.eq(0),
-                                 pv.eq(0), it_ret.eq(S.PW), st.eq(S.IT0)]
+                    m.d.sync += [it_a.eq(p_addr), p_sum.eq(0), p_j.eq(0),
+                                 pv.eq(0), it_ret.eq(S.PW), st.eq(S.IT1)]
             with m.Case(S.S_RM):
                 m.d.comb += [ulw.addr.eq(p_idx), ulw.data.eq(ulr.data), ulw.en.eq(1),
                              cmw.addr.eq(p_ci), cmw.data.eq(Cat(p_cm[0:14], Const(0, 1), p_cm[15])), cmw.en.eq(1)]
@@ -1457,7 +1484,7 @@ class Solver(Elaboratable):
                 bi_ = Mux(b_ > 15, 15, b_[0:4])
                 w_ = Mux(sls_k4, wroml[bi_], wrom[bi_])
                 with m.If(pv):
-                    m.d.sync += [cand[p_j].eq(var(pl)), wt[p_j].eq(w_), p_sum.eq(p_sum + w_),
+                    m.d.sync += [cand[p_j].eq(var(pl)), wt[p_j].eq(w_), cw[p_j].eq(p_sum + w_), p_sum.eq(p_sum + w_),
                                  p_j.eq(p_j + 1)]
                 m.d.comb += svr.addr.eq(var(it_lit))
                 m.d.sync += [pv.eq(0), pl.eq(it_lit)]
@@ -1477,23 +1504,22 @@ class Solver(Elaboratable):
                 with m.If(rr < p_sum):
                     m.d.sync += [p_r.eq(rr), p_j2.eq(0), st.eq(S.PCH)]
             with m.Case(S.PCH):
-                with m.If((p_r < wt[p_j2]) | (p_j2 == p_j - 1)):
-                    m.d.sync += [xv.eq(cand[p_j2]), st.eq(S.X0)]
-                with m.Else():
-                    m.d.sync += [p_r.eq(p_r - wt[p_j2]), p_j2.eq(p_j2 + 1)]
+                # v19: first j with r < cumulative weight (else the last candidate), in one cycle
+                selj = Signal(4)
+                m.d.comb += selj.eq(p_j - 1)
+                for j_ in reversed(range(15)):
+                    with m.If((j_ < p_j - 1) & (p_r < cw[j_])):
+                        m.d.comb += selj.eq(j_)
+                m.d.sync += [xv.eq(cand[selj]), st.eq(S.X0)]
             # --- flip xv ---
             with m.Case(S.X0):
-                m.d.comb += [svr.addr.eq(xv), osr.addr.eq(Cat(Const(0, 1), xv))]
+                m.d.comb += [svr.addr.eq(xv), osr.addr.eq(xv)]
                 m.d.sync += st.eq(S.X1)
             with m.Case(S.X1):
-                m.d.comb += [svw.addr.eq(xv), svw.data.eq(svr.data ^ (1 << BRB)), svw.en.eq(1),
-                             osr.addr.eq(Cat(Const(1, 1), xv))]
-                m.d.sync += [xa.eq(~svr.data[BRB]), vo.eq(osr.data), st.eq(S.X2)]
-            with m.Case(S.X2):
-                m.d.comb += osr.addr.eq(Cat(Const(0, 1), xv) + 2)
-                m.d.sync += [vmid.eq(osr.data), st.eq(S.X3)]
-            with m.Case(S.X3):
-                m.d.sync += [vend.eq(osr.data), q1.eq(0), q2.eq(0), q3.eq(0), q4.eq(0),
+                m.d.comb += [svw.addr.eq(xv), svw.data.eq(svr.data ^ (1 << BRB)), svw.en.eq(1)]
+                m.d.sync += [xa.eq(~svr.data[BRB]), vo.eq(osr.data[0:OCB]),
+                             vmid.eq(osr.data[OCB:2 * OCB]), vend.eq(osr.data[2 * OCB:]),
+                             q1.eq(0), q2.eq(0), q3.eq(0), q4.eq(0),
                              lcm_v.eq(0), lsv_v.eq(0), st.eq(S.YA)]
             with m.Case(S.YA):
                 # occurrence visits, 1 per cycle: s0 occ read, s1 clause-meta read,
@@ -1526,23 +1552,14 @@ class Solver(Elaboratable):
                 with m.Else():
                     m.d.comb += ncm.eq(Cat((tc_ - 1)[:4], ncr, fg_ | (tc_ == 1), cmd[15]))
                     with m.If(q2 & (tc_ == 1)):
-                        m.d.comb += [ulw.addr.eq(ul_n), ulw.data.eq(ci2), ulw.en.eq(~fg_)]
+                        m.d.comb += [ulw.addr.eq(ul_n), ulw.data.eq(Cat(ci2, cmd[15])), ulw.en.eq(~fg_)]
                         m.d.sync += [nunsat.eq(nunsat + 1), q3.eq(1), u3.eq(xv), d3.eq(0)]
                         with m.If(~fg_):
                             m.d.sync += ul_n.eq(ul_n + 1)
                     with m.Elif(q2 & (tc_ == 2)):
                         m.d.sync += [q3.eq(1), u3.eq(ncr), d3.eq(1)]
-                # s3
-                m.d.comb += svr.addr.eq(u3)
-                m.d.sync += [q4.eq(q3), u4.eq(u3), d4.eq(d3)]
-                # s4
-                svd = Mux(lsv_v & (lsv_u == u4), lsv_d, svr.data)
-                nsv = Signal(BRB + 1)
-                m.d.comb += [nsv.eq(Mux(d4, svd + 1, svd - 1)),
-                             svw.addr.eq(u4), svw.data.eq(nsv), svw.en.eq(q4)]
-                m.d.sync += [lsv_v.eq(q4), lsv_u.eq(u4), lsv_d.eq(nsv)]
-                with m.If(~nv1 & ~q1 & ~q2 & ~q3 & ~q4):
-                    m.d.sync += st.eq(S.S0)
+                with m.If(~nv1 & ~q1 & ~q2):
+                    m.d.sync += st.eq(S.S0)    # v19: s3/s4 finish in the background (below)
             # --- SLS found a model: copy it into the val memory, then the self-check ---
             with m.Case(S.OUT):
                 zav = Signal()
@@ -1625,7 +1642,30 @@ class Solver(Elaboratable):
             with m.Case(S.HALT):
                 m.d.comb += vr.addr.eq(self.model_addr[:VB] + 1)
 
+        # ---- v19: SLS visit pipeline stages s3/s4 (break-count read-modify-write), run in any state;
+        # q3/q4 are only set by the occurrence walk (YA), the following states (S0/S1) do not use sv ----
+        with m.If(q3):
+            m.d.comb += svr.addr.eq(u3)
+        m.d.sync += [q4.eq(q3), u4.eq(u3), d4.eq(d3)]
+        svd = Mux(lsv_v & (lsv_u == u4), lsv_d, svr.data)
+        nsv = Signal(BRB + 1)
+        m.d.comb += nsv.eq(Mux(d4, svd + 1, svd - 1))
+        with m.If(q4):
+            m.d.comb += [svw.addr.eq(u4), svw.data.eq(nsv), svw.en.eq(1)]
+        m.d.sync += [lsv_v.eq(q4), lsv_u.eq(u4), lsv_d.eq(nsv)]
+
+        # ---- debug only (class attribute dbg_stop_flips > 0, no logic otherwise): after N flips,
+        # stop with GIVEUP and info = hash of the flip sequence (variable, new value) ----
+        if self.dbg_stop_flips:
+            dbg_fc = Signal(32)
+            dbg_h = Signal(32)
+            with m.If(st == S.X1):
+                m.d.sync += [dbg_fc.eq(dbg_fc + 1),
+                             dbg_h.eq(Cat(dbg_h[27:], dbg_h[:27]) ^ Cat(xv, ~svr.data[BRB]))]
+            with m.If((st == S.S0) & (dbg_fc == self.dbg_stop_flips)):
+                m.d.sync += [st.eq(S.GIVEUP), info.eq(dbg_h)]
+
         with m.If(self.abort & (st != S.CLEAR) & ((st != S.IDLE) | dirty)):
-            m.d.sync += [st.eq(S.CLEAR), clr.eq(0), dirty.eq(0), start_pend.eq(0)]
+            m.d.sync += [q3.eq(0), q4.eq(0), st.eq(S.CLEAR), clr.eq(0), dirty.eq(0), start_pend.eq(0)]
 
         return m
