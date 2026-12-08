@@ -35,3 +35,10 @@ MRB0-083 result=UNSAT cycles=37835835 seconds=0.489 model=- info=0
 MRB0-084 result=TIMEOUT cycles=77375325282 seconds=1000.543 model=- info=0
 MRB0-086 result=TIMEOUT cycles=77341756032 seconds=1000.109 model=- info=0
 MRB0-088 result=TIMEOUT cycles=77383344153 seconds=1000.647 model=- info=0
+CHECK MRB0-083 board=UNSAT known=UNSAT
+# chunk exit 0 attempt 0 : MRB0-089 MRB0-090 MRB0-094 MRB0-100 MRB0-101
+MRB0-089 result=TIMEOUT cycles=77390942811 seconds=1000.745 model=- info=0
+MRB0-090 result=TIMEOUT cycles=77349402120 seconds=1000.208 model=- info=0
+MRB0-094 result=TIMEOUT cycles=77374249806 seconds=1000.529 model=- info=0
+MRB0-100 result=SAT cycles=7445614 seconds=0.096 model=ok info=0
+MRB0-101 result=TIMEOUT cycles=77357315607 seconds=1000.310 model=- info=0
