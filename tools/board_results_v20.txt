@@ -1,0 +1,32 @@
+# solver20 @ 24371ac, 78 MHz (tt 78), 1000 s limit, 31 solved instances, 2026-12-08T21:28:22Z
+# chunk exit 0 attempt 0 : MRB0-001 MRB0-017 MRB0-018 MRB0-084 MRB0-088 MRB0-089 MRB0-090 MRB0-196 MRB0-102 MRB0-066 MRB0-052 MRB0-034 MRB1-7c20b454847c MRB0-047 MRB0-100 MRB0-062 MRB0-083 MRB0-058 MRB1-e234484c7f5f MRB0-035 MRB0-151 MRB0-049 MRB0-061 MRB0-009 MRB0-036 MRB0-059 MRB0-195 MRB0-152 MRB0-154 MRB1-5457c05649be
+MRB0-001 result=UNSAT cycles=941352 seconds=0.012 model=- info=0
+MRB0-017 result=UNSAT cycles=238416 seconds=0.003 model=- info=0
+MRB0-018 result=UNSAT cycles=72207 seconds=0.001 model=- info=0
+MRB0-084 result=UNSAT cycles=2192547 seconds=0.028 model=- info=0
+MRB0-088 result=UNSAT cycles=1018512 seconds=0.013 model=- info=0
+MRB0-089 result=UNSAT cycles=1368132 seconds=0.018 model=- info=0
+MRB0-090 result=UNSAT cycles=255363 seconds=0.003 model=- info=0
+MRB0-196 result=UNSAT cycles=27939 seconds=0.000 model=- info=0
+MRB0-102 result=SAT cycles=1017927 seconds=0.013 model=ok info=0
+MRB0-066 result=SAT cycles=2226318 seconds=0.029 model=ok info=0
+MRB0-052 result=SAT cycles=6380235 seconds=0.083 model=ok info=0
+MRB0-034 result=SAT cycles=4529718 seconds=0.059 model=ok info=0
+MRB1-7c20b454847c result=SAT cycles=1977066 seconds=0.026 model=ok info=0
+MRB0-047 result=SAT cycles=5148282 seconds=0.067 model=ok info=0
+MRB0-100 result=SAT cycles=7445616 seconds=0.096 model=ok info=0
+MRB0-062 result=SAT cycles=15539368 seconds=0.201 model=ok info=0
+MRB0-083 result=UNSAT cycles=38305396 seconds=0.495 model=- info=0
+MRB0-058 result=SAT cycles=4764144 seconds=0.062 model=ok info=0
+MRB1-e234484c7f5f result=SAT cycles=308769226 seconds=3.993 model=ok info=0
+MRB0-035 result=SAT cycles=48932128 seconds=0.633 model=ok info=0
+MRB0-151 result=SAT cycles=1070631397 seconds=13.844 model=ok info=0
+MRB0-049 result=SAT cycles=1110820156 seconds=14.364 model=ok info=0
+MRB0-061 result=SAT cycles=1125616502 seconds=14.555 model=ok info=0
+MRB0-009 result=SAT cycles=1178656005 seconds=15.241 model=ok info=0
+MRB0-036 result=SAT cycles=8730389274 seconds=112.893 model=ok info=0
+MRB0-059 result=SAT cycles=6095403633 seconds=78.820 model=ok info=0
+MRB0-195 result=SAT cycles=8367186468 seconds=108.196 model=ok info=0
+MRB0-152 result=SAT cycles=17238309377 seconds=222.909 model=ok info=0
+MRB0-154 result=SAT cycles=9925468281 seconds=128.347 model=ok info=0
+MRB1-5457c05649be result=SAT cycles=39949413912 seconds=516.587 model=ok info=0
