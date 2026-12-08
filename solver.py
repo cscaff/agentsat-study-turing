@@ -116,6 +116,8 @@ self-check) follows v1.
 from amaranth import Array, Cat, Const, Elaboratable, Module, Mux, Signal, signed, unsigned
 from amaranth.lib.memory import Memory
 
+from xorgauss import XorGauss
+
 VB = 11                 # variable index bits
 MAXV = (1 << VB) - 1    # 2047
 NV = 1 << VB
@@ -173,7 +175,7 @@ L_0 L_1 POST RS_1
 R_HIST R_HIST1 R_HIST2W R_HIST2 R_THR R_HEADS R_WALK R_W1 R_W2W R_W2 R_COPY R_LNK R_END
 D_0 D_1
 K_0 K_1 F_0 F_0B F_1 F_2 F_3 F_4
-SAT UNSAT GIVEUP REJECT HALT
+SAT UNSAT GIVEUP REJECT HALT XWAIT
 """.split()
 S = type("S", (), {name: i for i, name in enumerate(_STATES)})
 SB = 7
@@ -199,6 +201,7 @@ class Solver(Elaboratable):
     sls_cb_long = SLS_CB_LONG
     sls_maxl = SLS_MAXL
     dbg_sls_only = 0
+    dbg_xor_only = 0        # debug: stop after the XOR pre-phase
     dbg_stop_flips = 0      # debug: stop after N flips with info = flip-sequence hash        # debug: once in SLS, never go back to CDCL
     maxdl = MAXDL
 
@@ -277,6 +280,8 @@ class Solver(Elaboratable):
         ulr, ulw = split_mem("sls_ul", SCB + 1)   # v19: {parity, clause index}
 
         st = Signal(SB, init=S.CLEAR)
+        m.submodules.xg = xg = XorGauss()
+        self.xg = xg
         dirty = Signal()
         start_pend = Signal()
         nvars = Signal(VB)
@@ -644,6 +649,9 @@ class Solver(Elaboratable):
         with m.If(self.start):
             m.d.sync += start_pend.eq(1)
 
+        m.d.comb += [xg.clear.eq(st == S.CLEAR), xg.ld_valid.eq(self.load_valid & (st == S.IDLE)),
+                     xg.ld_data.eq(self.load_data), xg.nvars.eq(self.nvars)]
+
         with m.Switch(st):
             # ---------------- clear ----------------
             with m.Case(S.CLEAR):
@@ -708,8 +716,9 @@ class Solver(Elaboratable):
                     with m.Elif(empty):
                         m.d.sync += st.eq(S.UNSAT)
                     with m.Else():
+                        m.d.comb += xg.go.eq(1)
                         m.d.sync += [
-                            st.eq(S.INITQ), iq.eq(1), free.eq(ld_c), orig_end.eq(ld_c),
+                            st.eq(S.XWAIT), iq.eq(1), free.eq(ld_c), orig_end.eq(ld_c),
                             trail_len.eq(0), ui.eq(0), dl.eq(0), qhead.eq(0),
                             hn.eq(nvars), inc_r.eq(1 << INC_FRAC),
                             rng.eq(0x2545F491), sls_built.eq(0), sl_cnt.eq(0),
@@ -1639,6 +1648,13 @@ class Solver(Elaboratable):
             with m.Case(S.REJECT):
                 m.d.comb += self.rejected.eq(1)
                 m.d.sync += st.eq(S.HALT)
+            with m.Case(S.XWAIT):
+                # v20: XOR / Gaussian-elimination pre-phase (xorgauss.py)
+                with m.If(xg.done):
+                    if self.dbg_xor_only:   # debug only: stop after the XOR phase, info = 0x100000 | rows
+                        m.d.sync += [st.eq(Mux(xg.unsat, S.UNSAT, S.GIVEUP)), info.eq(0x100000 | xg.nrows)]
+                    else:
+                        m.d.sync += st.eq(Mux(xg.unsat, S.UNSAT, S.INITQ))
             with m.Case(S.HALT):
                 m.d.comb += vr.addr.eq(self.model_addr[:VB] + 1)
 
