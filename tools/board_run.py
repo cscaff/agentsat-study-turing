@@ -4,6 +4,7 @@
     BOARD_SOLVER=solver18 ... builds solver18.py instead of solver.py.
     BOARD_EXTRA="xorgauss.py solver20.py" extra files staged next to it (default xorgauss.py).
     BOARD_REV=<commit> takes design.py and the solver file from that commit (default: working tree).
+    BOARD_CLS=SolverX makes design.py use that class from the solver file (it imports `Solver`).
     BOARD_TIMING_MHZ=80 sets the P&R timing target (default: the clock, as on the site).
     BOARD_MHZ=78 sets the design clock (default 75 MHz; BOARD_CLK=<Hz> also works).
     (or: python tools/board_run.py [--limit S] MRB0-047 /path/x.cnf ...)
@@ -49,6 +50,10 @@ if os.environ.get("BOARD_SOLVER"):  # e.g. solver18: stage design.py + solverN.p
         shutil.copy(os.path.join(ROOT, os.environ["BOARD_SOLVER"] + ".py"), os.path.join(stage, "solver.py"))
         for x in EXTRA:
             shutil.copy(os.path.join(ROOT, x), os.path.join(stage, x))
+    cls = os.environ.get("BOARD_CLS")  # e.g. SolverX: design.py imports `Solver`, so alias it
+    if cls:
+        with open(os.path.join(stage, "solver.py"), "a") as f:
+            f.write(f"\n\nSolver = {cls}  # added by board_run (BOARD_CLS)\n")
     DESIGN = os.path.join(stage, "design.py")
 # one build folder per solver/clock, so switching back and forth reuses builds
 BUILD_DIR = os.path.join(ROOT, "build", f"board_run_{os.environ.get('BOARD_SOLVER', 'solver')}_{CLK // 1000000}")
