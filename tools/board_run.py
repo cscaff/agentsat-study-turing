@@ -2,6 +2,7 @@
 
     BOARD_INSTANCES="MRB0-047 MRB0-083" BOARD_LIMIT=1000 mrg run tools/board_run.py
     BOARD_SOLVER=solver18 ... builds solver18.py instead of solver.py.
+    BOARD_TIMING_MHZ=80 sets the P&R timing target (default: the clock, as on the site).
     BOARD_MHZ=78 sets the design clock (default 75 MHz; BOARD_CLK=<Hz> also works).
     (or: python tools/board_run.py [--limit S] MRB0-047 /path/x.cnf ...)
 
@@ -36,7 +37,11 @@ if os.environ.get("BOARD_SOLVER"):  # e.g. solver18: stage design.py + solverN.p
     DESIGN = os.path.join(stage, "design.py")
 # one build folder per solver/clock, so switching back and forth reuses builds
 BUILD_DIR = os.path.join(ROOT, "build", f"board_run_{os.environ.get('BOARD_SOLVER', 'solver')}_{CLK // 1000000}")
-app = mrg.App("board_run", design=DESIGN, sys_clk_freq=CLK, solve_cycle_counter=True, build_dir=BUILD_DIR)
+TT = float(os.environ["BOARD_TIMING_MHZ"]) if os.environ.get("BOARD_TIMING_MHZ") else None
+if TT:
+    BUILD_DIR += f"_tt{TT:g}"
+app = mrg.App("board_run", design=DESIGN, sys_clk_freq=CLK, solve_cycle_counter=True, build_dir=BUILD_DIR,
+              timing_target_mhz=TT)
 
 
 def read_cnf(path):
