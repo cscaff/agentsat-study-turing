@@ -38,11 +38,11 @@ WB = 4
 WORK_CAP_BITS = 27  # stop detection after 2^27 cycles (~1.7 s @ 78 MHz)
 
 _XST = """
-X_IDLE X_A0 X_A1 X_A2 X_A3 X_CHK X_B0 X_B1 X_B2 X_B3 X_B4 X_B5 X_EVAL X_ROW X_UNM
-X_GINIT X_COL X_S0 X_S1 X_LP0 X_LP1 X_E0 X_E1 X_E2 X_E3 X_NEXTC X_F0 X_F1 X_DONE
+X_IDLE X_A0 X_A1 X_A2 X_A2B X_A3 X_CHK X_B0 X_B1 X_B2 X_B2B X_B3 X_B4 X_B4B X_B5 X_EVAL X_ROW X_UNM
+X_GINIT X_COL X_S0 X_S0B X_S1 X_LP0 X_LP1 X_E0 X_E0B X_E1 X_E2 X_E3 X_NEXTC X_F0 X_F0B X_F1 X_DONE
 """.split()
 X = type("X", (), {n: i for i, n in enumerate(_XST)})
-XSB = 5
+XSB = 6
 
 
 class XorGauss(Elaboratable):
@@ -100,6 +100,11 @@ class XorGauss(Elaboratable):
         seen = Signal(XK)
         bneg = Signal()
         cur_var = Signal(XVB)
+        cbd = Signal(1 + XVB)            # registered cbuf read data
+        pmd = Signal(4)                  # registered posmap read data
+        mbit = Signal()                  # registered matrix bit
+        cw = Signal(32)                  # registered pivot-cache word
+        ubit = Signal()                  # registered used[r]
         cur_sign = Signal()
         bitmap = Signal(1 << XK)
         cnt = Signal(XK + 1)
@@ -178,10 +183,12 @@ class XorGauss(Elaboratable):
                                  st.eq(X.X_A2)]
                 with m.Case(X.X_A2):
                     m.d.comb += cbr.addr.eq(a + 1 + ai)
-                    m.d.sync += st.eq(X.X_A3)
+                    m.d.sync += st.eq(X.X_A2B)
+                with m.Case(X.X_A2B):
+                    m.d.sync += [cbd.eq(cbr.data), st.eq(X.X_A3)]
                 with m.Case(X.X_A3):
-                    v = cbr.data[:XVB]
-                    s = cbr.data[XVB]
+                    v = cbd[:XVB]
+                    s = cbd[XVB]
                     m.d.comb += [pmw.addr.eq(v), pmw.data.eq(Cat(ai, Const(1, 1))), pmw.en.eq(1)]
                     m.d.sync += [a_var[ai].eq(v), negc.eq(negc + s), ai.eq(ai + 1)]
                     with m.If(v <= minv):
@@ -213,13 +220,17 @@ class XorGauss(Elaboratable):
                         m.d.sync += [bi.eq(0), pat.eq(0), seen.eq(0), bneg.eq(0), st.eq(X.X_B2)]
                 with m.Case(X.X_B2):
                     m.d.comb += cbr.addr.eq(b + 1 + bi)
-                    m.d.sync += st.eq(X.X_B3)
+                    m.d.sync += st.eq(X.X_B2B)
+                with m.Case(X.X_B2B):
+                    m.d.sync += [cbd.eq(cbr.data), st.eq(X.X_B3)]
                 with m.Case(X.X_B3):
-                    m.d.comb += pmr.addr.eq(cbr.data[:XVB])
-                    m.d.sync += [cur_sign.eq(cbr.data[XVB]), st.eq(X.X_B4)]
+                    m.d.comb += pmr.addr.eq(cbd[:XVB])
+                    m.d.sync += [cur_sign.eq(cbd[XVB]), st.eq(X.X_B4)]
                 with m.Case(X.X_B4):
-                    pv = pmr.data[3]
-                    pp = pmr.data[:3]
+                    m.d.sync += [pmd.eq(pmr.data), st.eq(X.X_B4B)]
+                with m.Case(X.X_B4B):
+                    pv = pmd[3]
+                    pp = pmd[:3]
                     with m.If(~pv | seen.bit_select(pp, 1)):
                         m.d.sync += [b.eq(b + 1 + k), st.eq(X.X_B0)]
                     with m.Else():
@@ -265,12 +276,15 @@ class XorGauss(Elaboratable):
                 # find pivot: first unused row with bit col set
                 with m.Case(X.X_S0):
                     m.d.comb += mr.addr.eq(rowbase | col[5:])
+                    m.d.sync += ubit.eq(used.bit_select(r[:XRB], 1))
                     with m.If(r >= nrows):
                         m.d.sync += st.eq(X.X_NEXTC)
                     with m.Else():
-                        m.d.sync += st.eq(X.X_S1)
+                        m.d.sync += st.eq(X.X_S0B)
+                with m.Case(X.X_S0B):
+                    m.d.sync += [mbit.eq(mr.data.bit_select(col[:5], 1)), st.eq(X.X_S1)]
                 with m.Case(X.X_S1):
-                    with m.If(mr.data.bit_select(col[:5], 1) & ~used.bit_select(r[:XRB], 1)):
+                    with m.If(mbit & ~ubit):
                         m.d.sync += [p.eq(r[:XRB]), w.eq(0), st.eq(X.X_LP0)]
                     with m.Else():
                         m.d.sync += [r.eq(r + 1), st.eq(X.X_S0)]
@@ -287,20 +301,23 @@ class XorGauss(Elaboratable):
                 # eliminate col from every later unused row
                 with m.Case(X.X_E0):
                     m.d.comb += mr.addr.eq(rowbase | col[5:])
+                    m.d.sync += ubit.eq(used.bit_select(r[:XRB], 1))
                     with m.If(r >= nrows):
                         m.d.sync += st.eq(X.X_NEXTC)
                     with m.Else():
-                        m.d.sync += st.eq(X.X_E1)
+                        m.d.sync += st.eq(X.X_E0B)
+                with m.Case(X.X_E0B):
+                    m.d.sync += [mbit.eq(mr.data.bit_select(col[:5], 1)), st.eq(X.X_E1)]
                 with m.Case(X.X_E1):
-                    with m.If(mr.data.bit_select(col[:5], 1) & ~used.bit_select(r[:XRB], 1)):
+                    with m.If(mbit & ~ubit):
                         m.d.sync += [w.eq(0), st.eq(X.X_E2)]
                     with m.Else():
                         m.d.sync += [r.eq(r + 1), st.eq(X.X_E0)]
                 with m.Case(X.X_E2):
                     m.d.comb += mr.addr.eq(rowbase | w[:WB])
-                    m.d.sync += st.eq(X.X_E3)
+                    m.d.sync += [cw.eq(cache[w[:WB]]), st.eq(X.X_E3)]
                 with m.Case(X.X_E3):
-                    m.d.comb += [mw.addr.eq(rowbase | w[:WB]), mw.data.eq(mr.data ^ cache[w[:WB]]),
+                    m.d.comb += [mw.addr.eq(rowbase | w[:WB]), mw.data.eq(mr.data ^ cw),
                                  mw.en.eq(1)]
                     m.d.sync += w.eq(w + 1)
                     with m.If(w == WPR - 1):
@@ -312,12 +329,15 @@ class XorGauss(Elaboratable):
                 # final check: an unused row with rhs 1 is 0 = 1
                 with m.Case(X.X_F0):
                     m.d.comb += mr.addr.eq(rowbase)
+                    m.d.sync += ubit.eq(used.bit_select(r[:XRB], 1))
                     with m.If(r >= nrows):
                         m.d.sync += [done.eq(1), st.eq(X.X_DONE)]
                     with m.Else():
-                        m.d.sync += st.eq(X.X_F1)
+                        m.d.sync += st.eq(X.X_F0B)
+                with m.Case(X.X_F0B):
+                    m.d.sync += [mbit.eq(mr.data[0]), st.eq(X.X_F1)]
                 with m.Case(X.X_F1):
-                    with m.If(mr.data[0] & ~used.bit_select(r[:XRB], 1)):
+                    with m.If(mbit & ~ubit):
                         m.d.sync += [unsat.eq(1), done.eq(1), st.eq(X.X_DONE)]
                     with m.Else():
                         m.d.sync += [r.eq(r + 1), st.eq(X.X_F0)]
