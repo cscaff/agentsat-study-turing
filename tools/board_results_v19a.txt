@@ -1,0 +1,7 @@
+# solver19a @78 MHz (P&R target = clock, as on the site), 1000 s limit, board sweep started 2026-12-08T00:03:59Z
+# chunk exit 0 attempt 0 : MRB0-001 MRB0-009 MRB0-017 MRB0-018 MRB0-023
+MRB0-001 result=TIMEOUT cycles=77366245779 seconds=1000.426 model=- info=0
+MRB0-009 result=SAT cycles=592657245 seconds=7.664 model=ok info=0
+MRB0-017 result=TIMEOUT cycles=77394613476 seconds=1000.792 model=- info=0
+MRB0-018 result=TIMEOUT cycles=77398869483 seconds=1000.847 model=- info=0
+MRB0-023 result=TIMEOUT cycles=77381401383 seconds=1000.622 model=- info=0
