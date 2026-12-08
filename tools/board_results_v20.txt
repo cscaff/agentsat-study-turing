@@ -30,3 +30,9 @@ MRB0-195 result=SAT cycles=8367186468 seconds=108.196 model=ok info=0
 MRB0-152 result=SAT cycles=17238309377 seconds=222.909 model=ok info=0
 MRB0-154 result=SAT cycles=9925468281 seconds=128.347 model=ok info=0
 MRB1-5457c05649be result=SAT cycles=39949413912 seconds=516.587 model=ok info=0
+# chunk exit 0 attempt 0 : MRB0-001 MRB0-017 MRB0-018 MRB0-084 MRB0-088
+MRB0-001 result=UNSAT cycles=941352 seconds=0.012 model=- info=0
+MRB0-017 result=UNSAT cycles=238416 seconds=0.003 model=- info=0
+MRB0-018 result=UNSAT cycles=72207 seconds=0.001 model=- info=0
+MRB0-084 result=UNSAT cycles=2192547 seconds=0.028 model=- info=0
+MRB0-088 result=UNSAT cycles=1018512 seconds=0.013 model=- info=0
