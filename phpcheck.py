@@ -1,0 +1,320 @@
+"""Pigeonhole pre-phase (rule P): a sound UNSAT test for pigeonhole / graph-colouring CNFs.
+
+Fed only by the solver's load tap (the original clauses, in load order).  Reports `unsat`
+only with an exact certificate:
+
+* Pigeons: all-positive clauses with 3..PK literals, distinct variables, all variables
+  1..PV-1, and the same length kk as the first such clause (later ones of another length
+  are ignored).  At most PN pigeons are kept (later ones ignored).  Position p = literal
+  index in load order.  Pigeon literals are stored in `pg` (pigeon*PK + position).
+* Binaries: every clause (-a v -b) with a != b, both < PV, sets the exact bit
+  (min(a,b), max(a,b)) in the bit matrix `mt` (352 x 352 bits, 32-bit words).
+  Bits, not counts: duplicate clauses cannot fake anything.  a == b never sets a bit.
+* Class partitions of the kk positions: S1 = single positions, S2 = pairs {p, p^1}
+  (a last odd position stays alone).  Pigeons u, v conflict under a partition if for
+  every class c and positions p, q in c the bit (u_p, v_q) is set.
+* A greedy clique (repeatedly take the remaining candidate with the most neighbours among
+  the remaining candidates; ties -> lowest index) is a set of pairwise-conflicting pigeons.
+  If its size exceeds the number of classes, the formula is UNSAT: each pigeon needs a
+  true literal in some class, and a class can hold true literals of only one pigeon
+  (any two of its literals from different pigeons are excluded by a binary clause).
+  A variable shared by two pigeons only removes bits (no (x, x) bit exists), so it can
+  only make the test fail, never fire wrongly.
+"""
+
+from amaranth import Array, Cat, Const, Elaboratable, Module, Mux, Signal, signed, unsigned
+from amaranth.lib.memory import Memory
+
+PV = 352            # variables 1..PV-1
+PVB = 9
+WPRW = 11           # 32-bit words per matrix row (352 / 32)
+MTD = 4096          # matrix words (352 * 11 = 3872 used); cleared in 4096 cycles
+PN = 32             # max pigeons
+PNB = 5
+PK = 32             # max pigeon clause length
+PKB = 5
+
+_PST = """
+P_IDLE P_U0 P_V0 P_L0 P_L1 P_L2 P_L3 P_L4 P_L5 P_L6 P_NEXT P_C0 P_C1 P_C2 P_DONE
+""".split()
+P = type("P", (), {n: i for i, n in enumerate(_PST)})
+PSB = 4
+
+
+def _popcount(x, n):
+    terms = [x[i] for i in range(n)]
+    while len(terms) > 1:
+        nxt = [terms[i] + terms[i + 1] for i in range(0, len(terms) - 1, 2)]
+        if len(terms) & 1:
+            nxt.append(terms[-1])
+        terms = nxt
+    return terms[0]
+
+
+class PhpCheck(Elaboratable):
+    def __init__(self):
+        self.clear = Signal()
+        self.ld_valid = Signal()
+        self.ld_data = Signal(signed(32))
+        self.go = Signal()
+        self.nvars = Signal(32)
+        self.done = Signal()
+        self.unsat = Signal()
+        # debug / test visibility
+        self.npig = Signal(PNB + 1)
+        self.kk = Signal(PKB + 1)
+        self.clq1 = Signal(PNB + 1)
+        self.clq2 = Signal(PNB + 1)
+
+    def elaborate(self, platform):
+        m = Module()
+        mt = Memory(shape=unsigned(32), depth=MTD, init=[])
+        pg = Memory(shape=unsigned(PVB), depth=PN * PK, init=[])
+        m.submodules.p_mt = mt
+        m.submodules.p_pg = pg
+        mr, mw = mt.read_port(), mt.write_port()
+        pr, pw = pg.read_port(), pg.write_port()
+        m.d.comb += [mw.en.eq(0), pw.en.eq(0)]
+
+        st = Signal(PSB, init=P.P_IDLE)
+        done = Signal()
+        unsat = Signal()
+        m.d.comb += [self.done.eq(done), self.unsat.eq(unsat)]
+
+        def mword(a, b):
+            # word index of bit (a, b), a < b: a * 11 + b // 32
+            return (a << 3) + (a << 1) + a + (b >> 5)
+
+        # ---------------- load tap ----------------
+        d = self.ld_data
+        dneg = d[31]
+        dabs = Signal(32)
+        m.d.comb += dabs.eq(Mux(dneg, -d, d))
+        cl_len = Signal(7)
+        cl_ok = Signal(init=1)          # still a pigeon candidate
+        neg_ok = Signal(init=1)         # all literals negative and < PV
+        lits = Array(Signal(PVB, name=f"pl{i}") for i in range(PK))
+        npig = Signal(PNB + 1)
+        kk = Signal(PKB + 1)
+        m.d.comb += [self.npig.eq(npig), self.kk.eq(kk)]
+        # pending matrix bit set (read-modify-write)
+        sb_v = Signal()
+        sb_w = Signal(12)
+        sb_b = Signal(5)
+        clr_i = Signal(12)
+
+        # ---------------- check state ----------------
+        u = Signal(PNB + 1)
+        v = Signal(PNB + 1)
+        pp = Signal(PKB + 1)
+        ra = Signal(PVB)
+        rb1 = Signal(PVB)
+        rb2 = Signal(PVB)
+        ok1 = Signal()
+        ok2 = Signal()
+        maddr = Signal(12)
+        mbit = Signal(5)
+        mbit2 = Signal(5)
+        adj1 = Array(Signal(PN, name=f"adj1_{i}") for i in range(PN))
+        adj2 = Array(Signal(PN, name=f"adj2_{i}") for i in range(PN))
+        part = Signal()                 # 0: S1, 1: S2
+        cand = Signal(PN)
+        csz = Signal(PNB + 1)
+        w = Signal(PNB + 1)
+        best = Signal(PNB + 1)
+        bestc = Signal(7)
+        clq1 = Signal(PNB + 1)
+        clq2 = Signal(PNB + 1)
+        m.d.comb += [self.clq1.eq(clq1), self.clq2.eq(clq2)]
+        partner = Signal(PKB + 1)
+        m.d.comb += partner.eq(Mux((pp ^ 1) < kk, pp ^ 1, pp))
+
+        with m.If(self.clear):
+            m.d.sync += [st.eq(P.P_IDLE), done.eq(0), unsat.eq(0), cl_len.eq(0), cl_ok.eq(1),
+                         neg_ok.eq(1), npig.eq(0), kk.eq(0), sb_v.eq(0), clr_i.eq(clr_i + 1),
+                         clq1.eq(0), clq2.eq(0)]
+            m.d.comb += [mw.addr.eq(clr_i), mw.data.eq(0), mw.en.eq(1)]
+        with m.Else():
+            m.d.sync += clr_i.eq(0)
+            # matrix bit set, second half (data read last cycle)
+            with m.If(sb_v):
+                m.d.comb += [mw.addr.eq(sb_w), mw.data.eq(mr.data | (Const(1, 32) << sb_b)), mw.en.eq(1)]
+                m.d.sync += sb_v.eq(0)
+            with m.Switch(st):
+                with m.Case(P.P_IDLE):
+                    with m.If(self.ld_valid & ~done):
+                        with m.If(d != 0):
+                            dup = Signal()
+                            terms = [(i < cl_len) & (lits[i] == dabs[:PVB]) for i in range(PK)]
+                            acc = Const(0, 1)
+                            for t in terms:
+                                acc = acc | t
+                            m.d.comb += dup.eq(acc)
+                            inrange = (dabs != 0) & (dabs < PV)
+                            with m.If(~(~dneg & inrange & ~dup & (cl_len < PK) & (npig < PN))):
+                                m.d.sync += cl_ok.eq(0)
+                            with m.If(~(dneg & inrange)):
+                                m.d.sync += neg_ok.eq(0)
+                            with m.If(cl_len < PK):
+                                m.d.sync += lits[cl_len[:PKB]].eq(dabs[:PVB])
+                                with m.If(npig < PN):
+                                    m.d.comb += [pw.addr.eq(Cat(cl_len[:PKB], npig[:PNB])),
+                                                 pw.data.eq(dabs[:PVB]), pw.en.eq(1)]
+                            with m.If(cl_len != 127):
+                                m.d.sync += cl_len.eq(cl_len + 1)
+                        with m.Else():
+                            # clause end
+                            a_ = lits[0]
+                            b_ = lits[1]
+                            lo = Mux(a_ < b_, a_, b_)
+                            hi = Mux(a_ < b_, b_, a_)
+                            with m.If((cl_len == 2) & neg_ok & (a_ != b_)):
+                                m.d.comb += mr.addr.eq(mword(lo, hi))
+                                m.d.sync += [sb_v.eq(1), sb_w.eq(mword(lo, hi)), sb_b.eq(hi[:5])]
+                            with m.If(cl_ok & (cl_len >= 3) & (cl_len <= PK) & ((kk == 0) | (cl_len == kk))):
+                                m.d.sync += npig.eq(npig + 1)
+                                with m.If(kk == 0):
+                                    m.d.sync += kk.eq(cl_len)
+                            m.d.sync += [cl_len.eq(0), cl_ok.eq(1), neg_ok.eq(1)]
+                    with m.If(self.go):
+                        m.d.sync += [unsat.eq(0), u.eq(0), clq1.eq(0), clq2.eq(0)]
+                        for i in range(PN):
+                            m.d.sync += [adj1[i].eq(0), adj2[i].eq(0)]
+                        with m.If((npig < 2) | (kk < 3)):
+                            m.d.sync += [done.eq(1), st.eq(P.P_DONE)]
+                        with m.Else():
+                            m.d.sync += st.eq(P.P_U0)
+
+                # ---- adjacency: for each pigeon pair (u, v) ----
+                with m.Case(P.P_U0):
+                    with m.If(u >= npig - 1):
+                        m.d.sync += [part.eq(0), st.eq(P.P_C0)]
+                    with m.Else():
+                        m.d.sync += [v.eq(u + 1), st.eq(P.P_V0)]
+                with m.Case(P.P_V0):
+                    with m.If(v >= npig):
+                        m.d.sync += [u.eq(u + 1), st.eq(P.P_U0)]
+                    with m.Else():
+                        m.d.sync += [pp.eq(0), ok1.eq(1), ok2.eq(1), st.eq(P.P_L0)]
+                with m.Case(P.P_L0):
+                    with m.If((pp >= kk) | ~(ok1 | ok2)):
+                        with m.If(ok1):
+                            m.d.sync += [adj1[u[:PNB]].eq(adj1[u[:PNB]] | (Const(1, PN) << v[:PNB])),
+                                         adj1[v[:PNB]].eq(adj1[v[:PNB]] | (Const(1, PN) << u[:PNB]))]
+                        with m.If(ok2):
+                            m.d.sync += [adj2[u[:PNB]].eq(adj2[u[:PNB]] | (Const(1, PN) << v[:PNB])),
+                                         adj2[v[:PNB]].eq(adj2[v[:PNB]] | (Const(1, PN) << u[:PNB]))]
+                        m.d.sync += [v.eq(v + 1), st.eq(P.P_V0)]
+                    with m.Else():
+                        m.d.comb += pr.addr.eq(Cat(pp[:PKB], u[:PNB]))
+                        m.d.sync += st.eq(P.P_L1)
+                with m.Case(P.P_L1):
+                    m.d.comb += pr.addr.eq(Cat(pp[:PKB], v[:PNB]))
+                    m.d.sync += [ra.eq(pr.data), st.eq(P.P_L2)]
+                with m.Case(P.P_L2):
+                    m.d.comb += pr.addr.eq(Cat(partner[:PKB], v[:PNB]))
+                    m.d.sync += [rb1.eq(pr.data), st.eq(P.P_L3)]
+                with m.Case(P.P_L3):
+                    # address of bit (ra, rb1)
+                    lo = Mux(ra < rb1, ra, rb1)
+                    hi = Mux(ra < rb1, rb1, ra)
+                    m.d.sync += [rb2.eq(pr.data), maddr.eq(mword(lo, hi)), mbit.eq(hi[:5]), st.eq(P.P_L4)]
+                    with m.If(ra == rb1):
+                        m.d.sync += [ok1.eq(0), ok2.eq(0)]
+                with m.Case(P.P_L4):
+                    m.d.comb += mr.addr.eq(maddr)
+                    lo = Mux(ra < rb2, ra, rb2)
+                    hi = Mux(ra < rb2, rb2, ra)
+                    m.d.sync += [maddr.eq(mword(lo, hi)), mbit2.eq(hi[:5]), st.eq(P.P_L5)]
+                    with m.If(ra == rb2):
+                        m.d.sync += ok2.eq(0)
+                with m.Case(P.P_L5):
+                    m.d.comb += mr.addr.eq(maddr)
+                    with m.If(~mr.data.bit_select(mbit, 1)):
+                        m.d.sync += [ok1.eq(0), ok2.eq(0)]
+                    m.d.sync += st.eq(P.P_L6)
+                with m.Case(P.P_L6):
+                    with m.If(~mr.data.bit_select(mbit2, 1)):
+                        m.d.sync += ok2.eq(0)
+                    m.d.sync += [pp.eq(pp + 1), st.eq(P.P_L0)]
+
+                # ---- greedy clique for partition `part` ----
+                with m.Case(P.P_C0):
+                    m.d.sync += [cand.eq(Mux(npig >= PN, Const((1 << PN) - 1, PN),
+                                             (Const(1, PN + 1) << npig) - 1)),
+                                 csz.eq(0), st.eq(P.P_C1), w.eq(0), best.eq(PN), bestc.eq(0)]
+                with m.Case(P.P_C1):
+                    # scan candidates w = 0..npig-1, keep the one with the most neighbours in cand
+                    adjw = Mux(part, adj2[w[:PNB]], adj1[w[:PNB]])
+                    cnt = _popcount(adjw & cand, PN)
+                    with m.If(w >= npig):
+                        m.d.sync += st.eq(P.P_C2)
+                    with m.Else():
+                        with m.If(cand.bit_select(w[:PNB], 1) & ((best == PN) | (cnt > bestc))):
+                            m.d.sync += [best.eq(w), bestc.eq(cnt)]
+                        m.d.sync += w.eq(w + 1)
+                with m.Case(P.P_C2):
+                    with m.If(best == PN):
+                        # clique complete
+                        ncls = Mux(part, (kk + 1) >> 1, kk)
+                        with m.If(part):
+                            m.d.sync += clq2.eq(csz)
+                        with m.Else():
+                            m.d.sync += clq1.eq(csz)
+                        with m.If(csz > ncls):
+                            m.d.sync += unsat.eq(1)
+                        with m.If(part | (csz > ncls)):
+                            m.d.sync += [done.eq(1), st.eq(P.P_DONE)]
+                        with m.Else():
+                            m.d.sync += [part.eq(1), st.eq(P.P_C0)]
+                    with m.Else():
+                        adjb = Mux(part, adj2[best[:PNB]], adj1[best[:PNB]])
+                        m.d.sync += [csz.eq(csz + 1), cand.eq(cand & adjb), w.eq(0), best.eq(PN),
+                                     bestc.eq(0), st.eq(P.P_C1)]
+                with m.Case(P.P_DONE):
+                    pass
+        return m
+
+
+def reference(cls, nv=None):
+    """Python model of exactly the hardware rules; returns (unsat, npig, kk, clq1, clq2)"""
+    bits = set()
+    pigs = []
+    kk = 0
+    for c in cls:
+        if len(c) == 2 and c[0] < 0 and c[1] < 0 and -c[0] < PV and -c[1] < PV and c[0] != c[1]:
+            a, b = -c[0], -c[1]
+            bits.add((min(a, b), max(a, b)))
+        if 3 <= len(c) <= PK and all(0 < x < PV for x in c) and len(set(c)) == len(c) \
+                and len(pigs) < PN and (kk == 0 or len(c) == kk):
+            pigs.append(list(c))
+            if kk == 0:
+                kk = len(c)
+    n = len(pigs)
+    if n < 2 or kk < 3:
+        return False, n, kk, 0, 0
+    bit = lambda a, b: a != b and (min(a, b), max(a, b)) in bits
+    partner = lambda p: p ^ 1 if (p ^ 1) < kk else p
+    adj = [[set() for _ in range(n)] for _ in range(2)]
+    for u in range(n):
+        for v in range(u + 1, n):
+            o1 = all(bit(pigs[u][p], pigs[v][p]) for p in range(kk))
+            o2 = o1 and all(bit(pigs[u][p], pigs[v][partner(p)]) for p in range(kk))
+            if o1: adj[0][u].add(v); adj[0][v].add(u)
+            if o2: adj[1][u].add(v); adj[1][v].add(u)
+    res = []
+    for part in (0, 1):
+        cand = set(range(n)); sz = 0
+        while cand:
+            best = None; bc = -1
+            for w in range(n):
+                if w in cand:
+                    c = len(adj[part][w] & cand)
+                    if best is None or c > bc:
+                        best, bc = w, c
+            sz += 1; cand &= adj[part][best]
+        res.append(sz)
+        ncls = (kk + 1) // 2 if part else kk
+        if sz > ncls:
+            return True, n, kk, res[0], (res[1] if part else 0)
+    return False, n, kk, res[0], res[1]

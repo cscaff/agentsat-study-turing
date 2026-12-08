@@ -244,3 +244,11 @@ class Solver19aH100000(Solver19aS):
     dbg_stop_flips = 100000
 class Solver19H100000(Solver19S):
     dbg_stop_flips = 100000
+
+import solver21
+class Solver21T(solver21.Solver):
+    resc_at = 3
+    resc_shift = 2
+    arena_limit = 6000
+    reduce_first = 100
+    slice_bits = 7
