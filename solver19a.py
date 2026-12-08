@@ -192,7 +192,8 @@ class Solver(Elaboratable):
     sls_cb = SLS_CB
     sls_cb_long = SLS_CB_LONG
     sls_maxl = SLS_MAXL
-    dbg_sls_only = 0        # debug: once in SLS, never go back to CDCL
+    dbg_sls_only = 0
+    dbg_stop_flips = 0      # debug: stop after N flips with info = flip-sequence hash        # debug: once in SLS, never go back to CDCL
     maxdl = MAXDL
 
     def __init__(self):
@@ -1628,6 +1629,17 @@ class Solver(Elaboratable):
                 m.d.sync += st.eq(S.HALT)
             with m.Case(S.HALT):
                 m.d.comb += vr.addr.eq(self.model_addr[:VB] + 1)
+
+        # ---- debug only (class attribute dbg_stop_flips > 0, no logic otherwise): after N flips,
+        # stop with GIVEUP and info = hash of the flip sequence (variable, new value) ----
+        if self.dbg_stop_flips:
+            dbg_fc = Signal(32)
+            dbg_h = Signal(32)
+            with m.If(st == S.X1):
+                m.d.sync += [dbg_fc.eq(dbg_fc + 1),
+                             dbg_h.eq(Cat(dbg_h[27:], dbg_h[:27]) ^ Cat(xv, ~svr.data[BRB]))]
+            with m.If((st == S.S0) & (dbg_fc == self.dbg_stop_flips)):
+                m.d.sync += [st.eq(S.GIVEUP), info.eq(dbg_h)]
 
         with m.If(self.abort & (st != S.CLEAR) & ((st != S.IDLE) | dirty)):
             m.d.sync += [st.eq(S.CLEAR), clr.eq(0), dirty.eq(0), start_pend.eq(0)]

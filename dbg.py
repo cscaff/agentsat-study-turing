@@ -205,3 +205,42 @@ class Solver19aS(solver19a.Solver):
     dbg_sls_only = 1
 class Solver19aW(solver19a.Solver):
     slice_bits = 7
+
+import solver19
+class Solver19T(solver19.Solver):
+    resc_at = 3
+    resc_shift = 2
+    arena_limit = 6000
+    reduce_first = 100
+    slice_bits = 7
+class Solver19S(solver19.Solver):
+    slice_bits = 4
+    dbg_sls_only = 1
+class Solver19W(solver19.Solver):
+    slice_bits = 7
+class Solver19SP(Solver19S):
+    def __init__(self):
+        super().__init__()
+        from amaranth import Signal
+        self.dbg_st = Signal(8)
+class Solver19aSP(Solver19aS):
+    def __init__(self):
+        super().__init__()
+        from amaranth import Signal
+        self.dbg_st = Signal(8)
+class Solver19aH(Solver19aS):
+    dbg_stop_flips = 1000000
+class Solver19H(Solver19S):
+    dbg_stop_flips = 1000000
+class Solver19aH100(Solver19aS):
+    dbg_stop_flips = 100
+class Solver19H100(Solver19S):
+    dbg_stop_flips = 100
+class Solver19aH3000(Solver19aS):
+    dbg_stop_flips = 3000
+class Solver19H3000(Solver19S):
+    dbg_stop_flips = 3000
+class Solver19aH100000(Solver19aS):
+    dbg_stop_flips = 100000
+class Solver19H100000(Solver19S):
+    dbg_stop_flips = 100000

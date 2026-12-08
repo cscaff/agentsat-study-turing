@@ -6,7 +6,7 @@ from amaranth import Signal
 from amaranth.sim import Simulator
 import pytest
 import solver12
-from dbg import Solver12T, Solver13T, Solver14T, Solver15T, Solver17T, Solver18T, Solver19aT
+from dbg import Solver12T, Solver13T, Solver14T, Solver15T, Solver17T, Solver18T, Solver19aT, Solver19T
 
 
 
@@ -55,7 +55,7 @@ def session(runs, cls=Solver12T):
     return out
 
 
-@pytest.mark.parametrize("cls", [Solver12T, Solver13T, Solver14T, Solver15T, Solver17T, Solver18T, Solver19aT])
+@pytest.mark.parametrize("cls", [Solver12T, Solver13T, Solver14T, Solver15T, Solver17T, Solver18T, Solver19aT, Solver19T])
 def test_abort_mid_sls(cls):
     a = gen(5)
     b = gen(6)
