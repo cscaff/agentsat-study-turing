@@ -1,0 +1,7 @@
+# solver19 @ b3db84c, 78 MHz (P&R timing target 80), 1000 s limit, board sweep started 2026-12-08T01:48:39Z
+# chunk exit 0 attempt 0 : MRB0-151 MRB0-152 MRB0-154 MRB1-3bfa92996634 MRB1-5c8f4e54e195
+MRB0-151 result=SAT cycles=1070631396 seconds=13.844 model=ok info=0
+MRB0-152 result=SAT cycles=17238309375 seconds=222.909 model=ok info=0
+MRB0-154 result=SAT cycles=25120865853 seconds=324.839 model=ok info=0
+MRB1-3bfa92996634 result=TIMEOUT cycles=77342319033 seconds=1000.116 model=- info=0
+MRB1-5c8f4e54e195 result=SAT cycles=47681200608 seconds=616.567 model=ok info=0
