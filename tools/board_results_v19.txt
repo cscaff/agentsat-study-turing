@@ -54,3 +54,9 @@ MRB0-149 result=TIMEOUT cycles=77378769309 seconds=1000.588 model=- info=0
 MRB0-155 result=TIMEOUT cycles=77380460067 seconds=1000.609 model=- info=0
 MRB0-156 result=TIMEOUT cycles=77348231526 seconds=1000.193 model=- info=0
 MRB0-172 result=TIMEOUT cycles=77355952374 seconds=1000.292 model=- info=0
+# chunk exit 0 attempt 0 : MRB0-173 MRB0-174 MRB0-177 MRB0-186 MRB0-195
+MRB0-173 result=TIMEOUT cycles=77399975181 seconds=1000.862 model=- info=0
+MRB0-174 result=TIMEOUT cycles=77398115805 seconds=1000.838 model=- info=0
+MRB0-177 result=TIMEOUT cycles=77390060259 seconds=1000.734 model=- info=0
+MRB0-186 result=TIMEOUT cycles=77372283951 seconds=1000.504 model=- info=0
+MRB0-195 result=SAT cycles=8367186468 seconds=108.196 model=ok info=0
