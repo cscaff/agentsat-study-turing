@@ -2,6 +2,7 @@
 
     BOARD_INSTANCES="MRB0-047 MRB0-083" BOARD_LIMIT=1000 mrg run tools/board_run.py
     BOARD_SOLVER=solver18 ... builds solver18.py instead of solver.py.
+    BOARD_EXTRA="xorgauss.py solver20.py" extra files staged next to it (default xorgauss.py).
     BOARD_REV=<commit> takes design.py and the solver file from that commit (default: working tree).
     BOARD_TIMING_MHZ=80 sets the P&R timing target (default: the clock, as on the site).
     BOARD_MHZ=78 sets the design clock (default 75 MHz; BOARD_CLK=<Hz> also works).
@@ -33,16 +34,21 @@ if os.environ.get("BOARD_SOLVER"):  # e.g. solver18: stage design.py + solverN.p
     import shutil
     stage = os.path.join(ROOT, "build", "board_stage_" + os.environ["BOARD_SOLVER"])
     os.makedirs(stage, exist_ok=True)
+    # extra source files the solver imports (v20: xorgauss.py; debug variants also need their base)
+    EXTRA = [x for x in os.environ.get("BOARD_EXTRA", "xorgauss.py").split() if x]
     rev = os.environ.get("BOARD_REV")  # pin sources to a git commit instead of the working tree
     if rev:
         import subprocess
-        for src, dst in (("design.py", "design.py"), (os.environ["BOARD_SOLVER"] + ".py", "solver.py")):
+        for src, dst in (("design.py", "design.py"), (os.environ["BOARD_SOLVER"] + ".py", "solver.py"),
+                         *((x, x) for x in EXTRA)):
             data = subprocess.run(["git", "-C", ROOT, "show", f"{rev}:{src}"], check=True,
                                   capture_output=True).stdout
             open(os.path.join(stage, dst), "wb").write(data)
     else:
         shutil.copy(DESIGN, stage)
         shutil.copy(os.path.join(ROOT, os.environ["BOARD_SOLVER"] + ".py"), os.path.join(stage, "solver.py"))
+        for x in EXTRA:
+            shutil.copy(os.path.join(ROOT, x), os.path.join(stage, x))
     DESIGN = os.path.join(stage, "design.py")
 # one build folder per solver/clock, so switching back and forth reuses builds
 BUILD_DIR = os.path.join(ROOT, "build", f"board_run_{os.environ.get('BOARD_SOLVER', 'solver')}_{CLK // 1000000}")
