@@ -17,3 +17,9 @@ MRB0-034 result=SAT cycles=1548423 seconds=0.020 model=ok info=0
 MRB0-035 result=SAT cycles=191088493 seconds=2.471 model=ok info=0
 MRB0-036 result=SAT cycles=5788951980 seconds=74.857 model=ok info=0
 MRB0-040 result=TIMEOUT cycles=77407363275 seconds=1000.957 model=- info=0
+# chunk exit 0 attempt 0 : MRB0-047 MRB0-049 MRB0-052 MRB0-058 MRB0-059
+MRB0-047 result=SAT cycles=1963173 seconds=0.025 model=ok info=0
+MRB0-049 result=SAT cycles=1102285731 seconds=14.254 model=ok info=0
+MRB0-052 result=SAT cycles=1397922 seconds=0.018 model=ok info=0
+MRB0-058 result=SAT cycles=68334732 seconds=0.884 model=ok info=0
+MRB0-059 result=SAT cycles=6090381675 seconds=78.755 model=ok info=0
