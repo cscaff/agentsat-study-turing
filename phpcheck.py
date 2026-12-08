@@ -85,11 +85,25 @@ class PhpCheck(Elaboratable):
             # word index of bit (a, b), a < b: a * 11 + b // 32
             return (a << 3) + (a << 1) + a + (b >> 5)
 
-        # ---------------- load tap ----------------
-        d = self.ld_data
-        dneg = d[31]
-        dabs = Signal(32)
-        m.d.comb += dabs.eq(Mux(dneg, -d, d))
+        # ---------------- load tap, registered twice (timing) ----------------
+        # stage A: raw word; stage B: {var, negative, in range, zero}; the clause logic uses stage B.
+        va = Signal()
+        da = Signal(signed(32))
+        vb = Signal()
+        bneg = Signal()
+        bzero = Signal()
+        binr = Signal()
+        bvar = Signal(PVB)
+        go_a = Signal()
+        go_b = Signal()
+        m.d.sync += [va.eq(self.ld_valid & ~self.clear), da.eq(self.ld_data),
+                     go_a.eq(self.go & ~self.clear), go_b.eq(go_a & ~self.clear)]
+        aabs = Signal(32)
+        m.d.comb += aabs.eq(Mux(da[31], -da, da))
+        m.d.sync += [vb.eq(va & ~self.clear), bneg.eq(da[31]), bzero.eq(da == 0),
+                     binr.eq((aabs != 0) & (aabs < PV)), bvar.eq(aabs[:PVB])]
+        bin_w = Signal(12)              # matrix word / bit of the current clause's first two literals
+        bin_b = Signal(5)
         cl_len = Signal(7)
         cl_ok = Signal(init=1)          # still a pigeon candidate
         neg_ok = Signal(init=1)         # all literals negative and < PV
@@ -126,6 +140,10 @@ class PhpCheck(Elaboratable):
         clq1 = Signal(PNB + 1)
         clq2 = Signal(PNB + 1)
         m.d.comb += [self.clq1.eq(clq1), self.clq2.eq(clq2)]
+        x1 = Signal(PN)
+        c1 = Signal()
+        w1 = Signal(PNB + 1)
+        q1 = Signal()
         partner = Signal(PKB + 1)
         m.d.comb += partner.eq(Mux((pp ^ 1) < kk, pp ^ 1, pp))
 
@@ -142,41 +160,41 @@ class PhpCheck(Elaboratable):
                 m.d.sync += sb_v.eq(0)
             with m.Switch(st):
                 with m.Case(P.P_IDLE):
-                    with m.If(self.ld_valid & ~done):
-                        with m.If(d != 0):
+                    with m.If(vb & ~done):
+                        with m.If(~bzero):
                             dup = Signal()
-                            terms = [(i < cl_len) & (lits[i] == dabs[:PVB]) for i in range(PK)]
+                            terms = [(i < cl_len) & (lits[i] == bvar) for i in range(PK)]
                             acc = Const(0, 1)
                             for t in terms:
                                 acc = acc | t
                             m.d.comb += dup.eq(acc)
-                            inrange = (dabs != 0) & (dabs < PV)
-                            with m.If(~(~dneg & inrange & ~dup & (cl_len < PK) & (npig < PN))):
+                            with m.If(~(~bneg & binr & ~dup & (cl_len < PK) & (npig < PN))):
                                 m.d.sync += cl_ok.eq(0)
-                            with m.If(~(dneg & inrange)):
+                            with m.If(~(bneg & binr)):
                                 m.d.sync += neg_ok.eq(0)
                             with m.If(cl_len < PK):
-                                m.d.sync += lits[cl_len[:PKB]].eq(dabs[:PVB])
+                                m.d.sync += lits[cl_len[:PKB]].eq(bvar)
                                 with m.If(npig < PN):
                                     m.d.comb += [pw.addr.eq(Cat(cl_len[:PKB], npig[:PNB])),
-                                                 pw.data.eq(dabs[:PVB]), pw.en.eq(1)]
+                                                 pw.data.eq(bvar), pw.en.eq(1)]
+                            with m.If(cl_len == 1):
+                                # matrix word/bit for (lits[0], this literal), used if the clause is a binary
+                                lo = Mux(lits[0] < bvar, lits[0], bvar)
+                                hi = Mux(lits[0] < bvar, bvar, lits[0])
+                                m.d.sync += [bin_w.eq(mword(lo, hi)), bin_b.eq(hi[:5])]
                             with m.If(cl_len != 127):
                                 m.d.sync += cl_len.eq(cl_len + 1)
                         with m.Else():
                             # clause end
-                            a_ = lits[0]
-                            b_ = lits[1]
-                            lo = Mux(a_ < b_, a_, b_)
-                            hi = Mux(a_ < b_, b_, a_)
-                            with m.If((cl_len == 2) & neg_ok & (a_ != b_)):
-                                m.d.comb += mr.addr.eq(mword(lo, hi))
-                                m.d.sync += [sb_v.eq(1), sb_w.eq(mword(lo, hi)), sb_b.eq(hi[:5])]
+                            with m.If((cl_len == 2) & neg_ok & (lits[0] != lits[1])):
+                                m.d.comb += mr.addr.eq(bin_w)
+                                m.d.sync += [sb_v.eq(1), sb_w.eq(bin_w), sb_b.eq(bin_b)]
                             with m.If(cl_ok & (cl_len >= 3) & (cl_len <= PK) & ((kk == 0) | (cl_len == kk))):
                                 m.d.sync += npig.eq(npig + 1)
                                 with m.If(kk == 0):
                                     m.d.sync += kk.eq(cl_len)
                             m.d.sync += [cl_len.eq(0), cl_ok.eq(1), neg_ok.eq(1)]
-                    with m.If(self.go):
+                    with m.If(go_b):
                         m.d.sync += [unsat.eq(0), u.eq(0), clq1.eq(0), clq2.eq(0)]
                         for i in range(PN):
                             m.d.sync += [adj1[i].eq(0), adj2[i].eq(0)]
@@ -242,17 +260,20 @@ class PhpCheck(Elaboratable):
                 with m.Case(P.P_C0):
                     m.d.sync += [cand.eq(Mux(npig >= PN, Const((1 << PN) - 1, PN),
                                              (Const(1, PN + 1) << npig) - 1)),
-                                 csz.eq(0), st.eq(P.P_C1), w.eq(0), best.eq(PN), bestc.eq(0)]
+                                 csz.eq(0), st.eq(P.P_C1), w.eq(0), best.eq(PN), bestc.eq(0), q1.eq(0)]
                 with m.Case(P.P_C1):
                     # scan candidates w = 0..npig-1, keep the one with the most neighbours in cand
+                    # (2-stage pipeline: s1 registers adj[w] & cand, s2 counts and compares)
                     adjw = Mux(part, adj2[w[:PNB]], adj1[w[:PNB]])
-                    cnt = _popcount(adjw & cand, PN)
-                    with m.If(w >= npig):
-                        m.d.sync += st.eq(P.P_C2)
-                    with m.Else():
-                        with m.If(cand.bit_select(w[:PNB], 1) & ((best == PN) | (cnt > bestc))):
-                            m.d.sync += [best.eq(w), bestc.eq(cnt)]
+                    m.d.sync += [x1.eq(adjw & cand), c1.eq(cand.bit_select(w[:PNB], 1) & (w < npig)),
+                                 w1.eq(w), q1.eq(w < npig)]
+                    with m.If(w < npig):
                         m.d.sync += w.eq(w + 1)
+                    cnt = _popcount(x1, PN)
+                    with m.If(q1 & c1 & ((best == PN) | (cnt > bestc))):
+                        m.d.sync += [best.eq(w1), bestc.eq(cnt)]
+                    with m.If((w >= npig) & ~q1):
+                        m.d.sync += st.eq(P.P_C2)
                 with m.Case(P.P_C2):
                     with m.If(best == PN):
                         # clique complete
@@ -270,7 +291,7 @@ class PhpCheck(Elaboratable):
                     with m.Else():
                         adjb = Mux(part, adj2[best[:PNB]], adj1[best[:PNB]])
                         m.d.sync += [csz.eq(csz + 1), cand.eq(cand & adjb), w.eq(0), best.eq(PN),
-                                     bestc.eq(0), st.eq(P.P_C1)]
+                                     bestc.eq(0), q1.eq(0), st.eq(P.P_C1)]
                 with m.Case(P.P_DONE):
                     pass
         return m
