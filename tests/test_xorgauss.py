@@ -8,7 +8,7 @@ from xorgauss import XorGauss, XV, XK, CBD
 def ref(cls, nv):
     """reference: same rules as the hardware (buffer limits included)"""
     if nv >= XV: return False, 0
-    buf = []; used = 1
+    buf = []; used = 0
     for c in cls:
         if 1 <= len(c) <= XK and all(abs(x) < XV for x in c) and used + 1 + len(c) <= CBD:
             buf.append(c); used += 1 + len(c)
