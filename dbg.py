@@ -192,3 +192,16 @@ class Solver18SP(solver18.Solver):
         super().__init__()
         from amaranth import Signal
         self.dbg_st = Signal(8)
+
+import solver19a
+class Solver19aT(solver19a.Solver):
+    resc_at = 3
+    resc_shift = 2
+    arena_limit = 6000
+    reduce_first = 100
+    slice_bits = 7
+class Solver19aS(solver19a.Solver):
+    slice_bits = 4
+    dbg_sls_only = 1
+class Solver19aW(solver19a.Solver):
+    slice_bits = 7
