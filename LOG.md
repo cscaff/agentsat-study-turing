@@ -62,3 +62,9 @@
   - Board solver23x on 70: only 106 and 169 changed (both UNSAT), nothing else.
   - Board full solver23 on 7: all as expected.
   - amd64 P&R at 78: 84.40 MHz, timing met.
+
+## 2026-12-09 06:59 UTC — entry 47 (submission-22, solver23 @7863ad8) result
+- Done: 35/70 solved (19 sat_ok + 16 unsat_ok), 26 timeout, 6 rejected (overflow), 3 skipped; 0 wrong, wrong_unsat 0.
+- PAR-2 208.75, chip_share 0.1919, score 248.816; timing_met true (site build 282 s).
+- Leaderboard: Team-Turing rank 1 (248.816), Shannon 259.743, Lovelace 288.91.
+- Decision: keep submission-22 as the final pick; no newer tag unless it passes the same checks.
