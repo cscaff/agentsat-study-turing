@@ -1,4 +1,4 @@
-# Pigeonhole pre-phase test results (2026-12-08, phpcheck.py md5 3c4990bf, uncommitted solver21/21x)
+# Pigeonhole pre-phase test results (2026-12-08 on md5 3c4990bf and b72e324; rerun 2026-12-09 on final 119cf2a: same results, 0 disagreements on both sets)
 
 Test set: `sim/gen_php.py` (seed 1). 300 CNFs: 169 SAT, 131 UNSAT (pysat labels). Var numbering is
 randomly permuted in every file. 140 adversarial files, 45 noisy files, 10 stale-state pairs.

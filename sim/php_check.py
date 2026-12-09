@@ -32,7 +32,7 @@ def ref(cls):
     for c in cls:
         if len(c) == 2 and all(l < 0 and -l < PV for l in c) and c[0] != c[1]:
             bits.add(frozenset((-c[0], -c[1])))
-        if 3 <= len(c) <= PK and all(0 < l < PV for l in c) and len(set(c)) == len(c) and len(pigs) < PN:
+        if 3 <= len(c) <= PK and all(0 < l < PV for l in c) and len(pigs) < PN:  # dup vars allowed (119cf2a)
             if kk == 0:
                 kk = len(c)
             if len(c) == kk:
