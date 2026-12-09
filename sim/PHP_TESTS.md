@@ -32,3 +32,24 @@ are placed before, after, or interleaved with the real clauses. That gives 720 f
   reference on all 720 files:
   - UNSAT on 51 XOR-set files and 104 PHP-set files;
   - REJECTED on the other 104 UNSAT-labelled files and on all 461 SAT-labelled files.
+
+## Rule E (exactly-one parity), solver23 at 4f10c7e (2026-12-09): `sim/gen_eo.py`
+php_check.py now includes rule E, written independently, run only if rule P does not fire.
+`p_*` files are overflow-padded copies, checked against the XOR or PHP/E reference.
+The E set has 224 files, 163 SAT and 61 UNSAT. It is built from perfect matchings on K_n and
+on 4/6-regular circulants, odd n (UNSAT) and even n. Adversarial variants: one AMO binary missing,
+an escape var, a dropped var, an extra vertex clause (a duplicate or with fresh vars), a repeated
+var, a positive or ternary clause in place of a binary, (-x v -x) clauses, +512/+1024 aliases,
+more than 32 vertices, shuffled literals, and noise.
+The reference fires on 0 of 163 SAT files and on 38 of 61 UNSAT files.
+- solver23x (private build) on the E set: 0 critical, 0 disagreements. The padded copies take the
+  overflow path and give UNSAT exactly where the reference fires.
+- solver23x on the PHP set: 0 critical, 0 disagreements. On the XOR set: 0 critical,
+  0 disagreements, 88 by both, row counts identical.
+- solver23 full on the PHP set: 300/300 solved, 0 !!! FAIL.
+- Review of rule E in phpcheck2.py:
+  - all p<q pairs are checked and a repeated var kills EO;
+  - parity is kept on the matrix diagonal, which binaries never set (a != b), cleared by CLEAR;
+  - eo and neo are reset at go;
+  - all vars 1..351 are scanned.
+  Sound.

@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Compare the pigeonhole pre-phase (solver21x: info bit 0x400000 = php unsat) with an
-independent reference of the rule, on the sim/gen_php.py set.
+independent reference of the rules P and E, on the sim/gen_php.py / sim/gen_eo.py sets.
+Rule E (phpcheck2 / solver23, only if P does not fire): exactly-one pigeons, odd count, every var
+an even number of times -> UNSAT.  Files named p_* are arena-overflow padded (solver22+ XOVF path):
+expected UNSAT iff the PHP/E or XOR reference fires, else REJECTED.
 
   ls $PWD/sim/gen/php/*.cnf | MODULE=solver21x CLS=SolverX sim/sim.sh --max-cycles 50000000 --files-from - > /tmp/p.log
   ~/venv/bin/python sim/php_check.py /tmp/p.log [--dir sim/gen/php]
@@ -63,6 +66,16 @@ def ref(cls):
         res.append(size)
         if size > len(cl):
             return True, n, kk, res[0], size if part else 0
+    # rule E (only if rule P did not fire): exactly-one pigeons (all position pairs distinct vars
+    # with a binary) form XOR(vars)=1 rows; odd count and every var even -> 0 = 1
+    eo = [pg for pg in pigs if all(pg[p] != pg[q] and frozenset((pg[p], pg[q])) in bits
+                                   for p in range(kk) for q in range(p + 1, kk))]
+    occ = {}
+    for pg in eo:
+        for v in pg:
+            occ[v] = occ.get(v, 0) + 1
+    if len(eo) % 2 == 1 and all(c % 2 == 0 for c in occ.values()):
+        return True, n, kk, res[0], res[1]
     return False, n, kk, res[0], res[1]
 
 
@@ -83,6 +96,12 @@ for p in sorted(glob.glob(os.path.join(a.dir, "*.cnf"))):
     lab = b.rsplit("_", 1)[1][:-4]
     cat = b.split("_")[0] + "_" + b.split("_")[1]
     fires, npig, kk, c1, c2 = ref(read(p))
+    padded = b.startswith("p_")       # gen_eo.py overflow-padded files: XOVF path, info not set
+    if padded:
+        X = {}
+        exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "xor_check.py")).read()
+             .split("hw={}")[0], X)
+        fires = fires or X["ref"](*X["read"](p))[0]
     if fires and lab == "SAT":
         print("!!! REFERENCE FIRES ON SAT", b)
     stats.setdefault((cat, lab), [0, 0])[fires] += 1
@@ -90,12 +109,16 @@ for p in sorted(glob.glob(os.path.join(a.dir, "*.cnf"))):
         continue
     n += 1
     r, info = hw.get(b, ("MISSING", 0))
-    hfire = r == "UNSAT" and bool(info & 0x400000)
+    if padded and r == "UNSAT" and lab == "SAT":
+        pass  # counted as critical below
+    if padded and r not in ("UNSAT", "REJECTED"):
+        print("padded file did not overflow?", b, r)
+    hfire = r == "UNSAT" and (padded or bool(info & 0x400000))
     if r == "UNSAT" and lab == "SAT":
         crit += 1; print("!!! CRITICAL: UNSAT on SAT-labelled", b, hex(info))
     if r not in ("UNSAT", "UNKNOWN", "GIVEUP", "REJECTED"):
         print("odd result", b, r, hex(info))
-    if hfire != fires and r != "REJECTED":
+    if hfire != fires and (r != "REJECTED" or padded):
         dis += 1
         print("DISAGREE", b, lab, "hw", r, hex(info), "ref fires" if fires else "ref no",
               f"npig={npig} kk={kk} clq1={c1} clq2={c2}")
