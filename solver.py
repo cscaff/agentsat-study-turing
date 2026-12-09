@@ -1,4 +1,6 @@
-"""Team Turing CDCL SAT solver, v19 = v19a with a faster SLS pipeline (same flip sequence):
+"""Team Turing CDCL SAT solver, v23 = solver22 with phpcheck2 (rule P + rule E, exactly-one parity).
+
+Team Turing CDCL SAT solver, v19 = v19a with a faster SLS pipeline (same flip sequence):
 per-variable occurrence-start word (one read per flip), parity in the unsat-list entry (w0 read
 issued during the stale check), one-cycle weighted choice, next pick overlapping the visit drain.
 
@@ -117,7 +119,7 @@ from amaranth import Array, Cat, Const, Elaboratable, Module, Mux, Signal, signe
 from amaranth.lib.memory import Memory
 
 from xorgauss import XorGauss
-from phpcheck import PhpCheck
+from phpcheck2 import PhpCheck
 
 VB = 11                 # variable index bits
 MAXV = (1 << VB) - 1    # 2047
@@ -285,7 +287,7 @@ class Solver(Elaboratable):
         self.xg = xg
         # the pre-phase modules clear their marking memories one word per cycle while CLEAR is active
         # (2*NV cycles); this must cover them completely, or stale bits could survive an abort
-        import phpcheck as _pc, xorgauss as _xg
+        import phpcheck2 as _pc, xorgauss as _xg
         assert 2 * NV >= _pc.MTD, "CLEAR too short for the phpcheck matrix"
         assert 2 * NV >= _xg.XV, "CLEAR too short for the xorgauss posmap"
         m.submodules.pc = pc = PhpCheck()      # v21: pigeonhole pre-phase

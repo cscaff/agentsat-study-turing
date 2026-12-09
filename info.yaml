@@ -4,7 +4,7 @@ yaml_version: 1
 project:
   title: "Team Turing solver"
   author: "Team Turing"
-  description: "Hybrid CDCL + probSAT local search with sound UNSAT pre-phases (v21 @78 MHz: (1) exact detection of CNF-encoded XOR constraints (k<=7) and GF(2) Gaussian elimination, UNSAT on 0=1; (2) pigeonhole/colouring check: all-positive equal-length clauses as pigeons, exact negative-binary bit matrix, greedy clique of pairwise-conflicting pigeons larger than the number of position classes means UNSAT; pipelined SLS flip datapath, 7:1 SLS slices on wide k>=4 instances >450 vars, larger SLS caps (1022 vars, 16K occurrences), Luby unit 1024, timing-fixed datapath, SLS time-sliced with CDCL on small instances, EVSIDS heap decisions, dense 36-bit arena, reason in trail, 2047 vars, 18K words, minimal BRAM): two-watched-literal linked lists in BRAM, 1UIP learning, Luby restarts, LBD clause-DB reduction."
+  description: "Hybrid CDCL + probSAT local search with sound UNSAT pre-phases (v23 @78 MHz: (1) exact detection of CNF-encoded XOR constraints (k<=7) and GF(2) Gaussian elimination, UNSAT on 0=1; (2) pigeonhole/colouring check: all-positive equal-length clauses as pigeons, exact negative-binary bit matrix, greedy clique of pairwise-conflicting pigeons larger than the number of position classes means UNSAT; (3) exactly-one parity: pigeons whose literals are pairwise excluded are XOR=1 rows; an odd number of them with every variable occurring an even number of times means UNSAT; the pre-phases also run when the clause arena overflows; pipelined SLS flip datapath, 7:1 SLS slices on wide k>=4 instances >450 vars, larger SLS caps (1022 vars, 16K occurrences), Luby unit 1024, timing-fixed datapath, SLS time-sliced with CDCL on small instances, EVSIDS heap decisions, dense 36-bit arena, reason in trail, 2047 vars, 18K words, minimal BRAM): two-watched-literal linked lists in BRAM, 1UIP learning, Luby restarts, LBD clause-DB reduction."
   language: amaranth          # amaranth | verilog
   clock_hz: 78000000          # your design clock, in Hz
   # include_dirs: []          # Verilog only: relative include directories
@@ -22,4 +22,4 @@ username:
     - design.py
     - solver.py
     - xorgauss.py
-    - phpcheck.py
+    - phpcheck2.py
