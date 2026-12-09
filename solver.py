@@ -283,6 +283,11 @@ class Solver(Elaboratable):
         st = Signal(SB, init=S.CLEAR)
         m.submodules.xg = xg = XorGauss()
         self.xg = xg
+        # the pre-phase modules clear their marking memories one word per cycle while CLEAR is active
+        # (2*NV cycles); this must cover them completely, or stale bits could survive an abort
+        import phpcheck as _pc, xorgauss as _xg
+        assert 2 * NV >= _pc.MTD, "CLEAR too short for the phpcheck matrix"
+        assert 2 * NV >= _xg.XV, "CLEAR too short for the xorgauss posmap"
         m.submodules.pc = pc = PhpCheck()      # v21: pigeonhole pre-phase
         self.pc = pc
         dirty = Signal()
