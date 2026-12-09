@@ -3,7 +3,8 @@
 Fed only by the solver's load tap (the original clauses, in load order).  Reports `unsat`
 only with an exact certificate:
 
-* Pigeons: all-positive clauses with 3..PK literals, distinct variables, all variables
+* Pigeons: all-positive clauses with 3..PK literals (a repeated variable is harmless: the
+  pigeon still needs a true literal at some position, and no (x, x) bit exists), all variables
   1..PV-1, and the same length kk as the first such clause (later ones of another length
   are ignored).  At most PN pigeons are kept (later ones ignored).  Position p = literal
   index in load order.  Pigeon literals are stored in `pg` (pigeon*PK + position).
@@ -35,7 +36,7 @@ PK = 32             # max pigeon clause length
 PKB = 5
 
 _PST = """
-P_IDLE P_U0 P_V0 P_L0 P_L1 P_L2 P_L3 P_L4 P_L5 P_L6 P_NEXT P_C0 P_C1 P_C2 P_DONE
+P_IDLE P_U0 P_V0 P_L0 P_L1 P_L2 P_L3 P_L4 P_L5 P_L6 P_NEXT P_C0 P_C1 P_C2 P_C3 P_DONE
 """.split()
 P = type("P", (), {n: i for i, n in enumerate(_PST)})
 PSB = 4
@@ -72,9 +73,12 @@ class PhpCheck(Elaboratable):
         pg = Memory(shape=unsigned(PVB), depth=PN * PK, init=[])
         m.submodules.p_mt = mt
         m.submodules.p_pg = pg
+        am = Memory(shape=unsigned(2 * PN), depth=PN, init=[])    # adjacency rows {S2, S1}
+        m.submodules.p_am = am
         mr, mw = mt.read_port(), mt.write_port()
         pr, pw = pg.read_port(), pg.write_port()
-        m.d.comb += [mw.en.eq(0), pw.en.eq(0)]
+        amr, amw = am.read_port(), am.write_port()
+        m.d.comb += [mw.en.eq(0), pw.en.eq(0), amw.en.eq(0)]
 
         st = Signal(PSB, init=P.P_IDLE)
         done = Signal()
@@ -107,7 +111,8 @@ class PhpCheck(Elaboratable):
         cl_len = Signal(7)
         cl_ok = Signal(init=1)          # still a pigeon candidate
         neg_ok = Signal(init=1)         # all literals negative and < PV
-        lits = Array(Signal(PVB, name=f"pl{i}") for i in range(PK))
+        lit0 = Signal(PVB)              # first two literals (for binaries)
+        lit1 = Signal(PVB)
         npig = Signal(PNB + 1)
         kk = Signal(PKB + 1)
         m.d.comb += [self.npig.eq(npig), self.kk.eq(kk)]
@@ -129,8 +134,8 @@ class PhpCheck(Elaboratable):
         maddr = Signal(12)
         mbit = Signal(5)
         mbit2 = Signal(5)
-        adj1 = Array(Signal(PN, name=f"adj1_{i}") for i in range(PN))
-        adj2 = Array(Signal(PN, name=f"adj2_{i}") for i in range(PN))
+        acc1 = Signal(PN)               # adjacency row of pigeon u being built (S1, S2)
+        acc2 = Signal(PN)
         part = Signal()                 # 0: S1, 1: S2
         cand = Signal(PN)
         csz = Signal(PNB + 1)
@@ -141,6 +146,9 @@ class PhpCheck(Elaboratable):
         clq2 = Signal(PNB + 1)
         m.d.comb += [self.clq1.eq(clq1), self.clq2.eq(clq2)]
         x1 = Signal(PN)
+        c0 = Signal()
+        w0 = Signal(PNB + 1)
+        q0 = Signal()
         c1 = Signal()
         w1 = Signal(PNB + 1)
         q1 = Signal()
@@ -162,31 +170,28 @@ class PhpCheck(Elaboratable):
                 with m.Case(P.P_IDLE):
                     with m.If(vb & ~done):
                         with m.If(~bzero):
-                            dup = Signal()
-                            terms = [(i < cl_len) & (lits[i] == bvar) for i in range(PK)]
-                            acc = Const(0, 1)
-                            for t in terms:
-                                acc = acc | t
-                            m.d.comb += dup.eq(acc)
-                            with m.If(~(~bneg & binr & ~dup & (cl_len < PK) & (npig < PN))):
+                            with m.If(~(~bneg & binr & (cl_len < PK) & (npig < PN))):
                                 m.d.sync += cl_ok.eq(0)
                             with m.If(~(bneg & binr)):
                                 m.d.sync += neg_ok.eq(0)
+                            with m.If(cl_len == 0):
+                                m.d.sync += lit0.eq(bvar)
+                            with m.If(cl_len == 1):
+                                m.d.sync += lit1.eq(bvar)
                             with m.If(cl_len < PK):
-                                m.d.sync += lits[cl_len[:PKB]].eq(bvar)
                                 with m.If(npig < PN):
                                     m.d.comb += [pw.addr.eq(Cat(cl_len[:PKB], npig[:PNB])),
                                                  pw.data.eq(bvar), pw.en.eq(1)]
                             with m.If(cl_len == 1):
                                 # matrix word/bit for (lits[0], this literal), used if the clause is a binary
-                                lo = Mux(lits[0] < bvar, lits[0], bvar)
-                                hi = Mux(lits[0] < bvar, bvar, lits[0])
+                                lo = Mux(lit0 < bvar, lit0, bvar)
+                                hi = Mux(lit0 < bvar, bvar, lit0)
                                 m.d.sync += [bin_w.eq(mword(lo, hi)), bin_b.eq(hi[:5])]
                             with m.If(cl_len != 127):
                                 m.d.sync += cl_len.eq(cl_len + 1)
                         with m.Else():
                             # clause end
-                            with m.If((cl_len == 2) & neg_ok & (lits[0] != lits[1])):
+                            with m.If((cl_len == 2) & neg_ok & (lit0 != lit1)):
                                 m.d.comb += mr.addr.eq(bin_w)
                                 m.d.sync += [sb_v.eq(1), sb_w.eq(bin_w), sb_b.eq(bin_b)]
                             with m.If(cl_ok & (cl_len >= 3) & (cl_len <= PK) & ((kk == 0) | (cl_len == kk))):
@@ -196,32 +201,32 @@ class PhpCheck(Elaboratable):
                             m.d.sync += [cl_len.eq(0), cl_ok.eq(1), neg_ok.eq(1)]
                     with m.If(go_b):
                         m.d.sync += [unsat.eq(0), u.eq(0), clq1.eq(0), clq2.eq(0)]
-                        for i in range(PN):
-                            m.d.sync += [adj1[i].eq(0), adj2[i].eq(0)]
                         with m.If((npig < 2) | (kk < 3)):
                             m.d.sync += [done.eq(1), st.eq(P.P_DONE)]
                         with m.Else():
                             m.d.sync += st.eq(P.P_U0)
 
-                # ---- adjacency: for each pigeon pair (u, v) ----
+                # ---- adjacency: row u = conflicts of u with every v != u (symmetric relation) ----
                 with m.Case(P.P_U0):
-                    with m.If(u >= npig - 1):
+                    with m.If(u >= npig):
                         m.d.sync += [part.eq(0), st.eq(P.P_C0)]
                     with m.Else():
-                        m.d.sync += [v.eq(u + 1), st.eq(P.P_V0)]
+                        m.d.sync += [v.eq(0), acc1.eq(0), acc2.eq(0), st.eq(P.P_V0)]
                 with m.Case(P.P_V0):
                     with m.If(v >= npig):
+                        m.d.comb += [amw.addr.eq(u[:PNB]), amw.data.eq(Cat(acc1, acc2)), amw.en.eq(1)]
                         m.d.sync += [u.eq(u + 1), st.eq(P.P_U0)]
+                    with m.Elif(v == u):
+                        m.d.sync += v.eq(v + 1)
                     with m.Else():
                         m.d.sync += [pp.eq(0), ok1.eq(1), ok2.eq(1), st.eq(P.P_L0)]
                 with m.Case(P.P_L0):
                     with m.If((pp >= kk) | ~(ok1 | ok2)):
+                        vbit = Const(1, PN) << v[:PNB]
                         with m.If(ok1):
-                            m.d.sync += [adj1[u[:PNB]].eq(adj1[u[:PNB]] | (Const(1, PN) << v[:PNB])),
-                                         adj1[v[:PNB]].eq(adj1[v[:PNB]] | (Const(1, PN) << u[:PNB]))]
+                            m.d.sync += acc1.eq(acc1 | vbit)
                         with m.If(ok2):
-                            m.d.sync += [adj2[u[:PNB]].eq(adj2[u[:PNB]] | (Const(1, PN) << v[:PNB])),
-                                         adj2[v[:PNB]].eq(adj2[v[:PNB]] | (Const(1, PN) << u[:PNB]))]
+                            m.d.sync += acc2.eq(acc2 | vbit)
                         m.d.sync += [v.eq(v + 1), st.eq(P.P_V0)]
                     with m.Else():
                         m.d.comb += pr.addr.eq(Cat(pp[:PKB], u[:PNB]))
@@ -260,19 +265,20 @@ class PhpCheck(Elaboratable):
                 with m.Case(P.P_C0):
                     m.d.sync += [cand.eq(Mux(npig >= PN, Const((1 << PN) - 1, PN),
                                              (Const(1, PN + 1) << npig) - 1)),
-                                 csz.eq(0), st.eq(P.P_C1), w.eq(0), best.eq(PN), bestc.eq(0), q1.eq(0)]
+                                 csz.eq(0), st.eq(P.P_C1), w.eq(0), best.eq(PN), bestc.eq(0), q0.eq(0), q1.eq(0)]
                 with m.Case(P.P_C1):
                     # scan candidates w = 0..npig-1, keep the one with the most neighbours in cand
-                    # (2-stage pipeline: s1 registers adj[w] & cand, s2 counts and compares)
-                    adjw = Mux(part, adj2[w[:PNB]], adj1[w[:PNB]])
-                    m.d.sync += [x1.eq(adjw & cand), c1.eq(cand.bit_select(w[:PNB], 1) & (w < npig)),
-                                 w1.eq(w), q1.eq(w < npig)]
+                    # (3-stage pipeline: s0 reads row w, s1 registers row & cand, s2 counts and compares)
+                    m.d.comb += amr.addr.eq(w[:PNB])
+                    m.d.sync += [c0.eq(cand.bit_select(w[:PNB], 1) & (w < npig)), w0.eq(w), q0.eq(w < npig)]
                     with m.If(w < npig):
                         m.d.sync += w.eq(w + 1)
+                    rowsel = Mux(part, amr.data[PN:], amr.data[:PN])
+                    m.d.sync += [x1.eq(rowsel & cand), c1.eq(c0), w1.eq(w0), q1.eq(q0)]
                     cnt = _popcount(x1, PN)
                     with m.If(q1 & c1 & ((best == PN) | (cnt > bestc))):
                         m.d.sync += [best.eq(w1), bestc.eq(cnt)]
-                    with m.If((w >= npig) & ~q1):
+                    with m.If((w >= npig) & ~q0 & ~q1):
                         m.d.sync += st.eq(P.P_C2)
                 with m.Case(P.P_C2):
                     with m.If(best == PN):
@@ -289,9 +295,12 @@ class PhpCheck(Elaboratable):
                         with m.Else():
                             m.d.sync += [part.eq(1), st.eq(P.P_C0)]
                     with m.Else():
-                        adjb = Mux(part, adj2[best[:PNB]], adj1[best[:PNB]])
-                        m.d.sync += [csz.eq(csz + 1), cand.eq(cand & adjb), w.eq(0), best.eq(PN),
-                                     bestc.eq(0), q1.eq(0), st.eq(P.P_C1)]
+                        m.d.comb += amr.addr.eq(best[:PNB])
+                        m.d.sync += st.eq(P.P_C3)
+                with m.Case(P.P_C3):
+                    adjb = Mux(part, amr.data[PN:], amr.data[:PN])
+                    m.d.sync += [csz.eq(csz + 1), cand.eq(cand & adjb), w.eq(0), best.eq(PN),
+                                 bestc.eq(0), q0.eq(0), q1.eq(0), st.eq(P.P_C1)]
                 with m.Case(P.P_DONE):
                     pass
         return m
@@ -306,7 +315,7 @@ def reference(cls, nv=None):
         if len(c) == 2 and c[0] < 0 and c[1] < 0 and -c[0] < PV and -c[1] < PV and c[0] != c[1]:
             a, b = -c[0], -c[1]
             bits.add((min(a, b), max(a, b)))
-        if 3 <= len(c) <= PK and all(0 < x < PV for x in c) and len(set(c)) == len(c) \
+        if 3 <= len(c) <= PK and all(0 < x < PV for x in c) \
                 and len(pigs) < PN and (kk == 0 or len(c) == kk):
             pigs.append(list(c))
             if kk == 0:
