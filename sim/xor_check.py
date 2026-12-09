@@ -57,8 +57,9 @@ for p in sorted(glob.glob("sim/gen/xor/*.cnf")):
     if lab=="SAT" and r=="UNSAT": crit+=1; print("!!! CRITICAL UNSAT on SAT", b)
     if r not in ("UNSAT","UNKNOWN","REJECTED"): print("odd", b, r, info)
     if r=="REJECTED": print("rejected", b)
-    hu = r=="UNSAT"
-    hrows = info & 0xfffff if r=="UNKNOWN" and info>>20==1 else None
+    # solver21x: UNSAT info has 0x200000 (xor) / 0x400000 (php); count only the XOR verdict
+    hu = bool(info & 0x200000) if (r=="UNSAT" and info & 0x600000) else r=="UNSAT"
+    hrows = info & 0xfffff if (info & 0x100000) and not hu else None
     if hu!=u: dis+=1; print("DISAGREE", b, lab, "hw",r,hex(info),"ref", "UNSAT" if u else "noUNSAT", "refrows",nr)
     elif not u and hrows is not None and hrows!=nr: print("rowcount differs", b, hrows, nr)
     agree_unsat+=hu and u
