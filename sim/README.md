@@ -24,6 +24,7 @@ sim/build/solver.Solver/Vsolver ...                         # host binary, after
 ~/venv/bin/python sim/run_tests.py files a.cnf b.cnf.xz
 ~/venv/bin/python sim/gen_xor.py && ~/venv/bin/python sim/run_tests.py -j 3 files sim/gen/xor/*.cnf   # 420 XOR pre-phase tests (pysat-labelled, see docstring)
 ~/venv/bin/python sim/gen_php.py && ~/venv/bin/python sim/php_check.py --ref-only   # 300 pigeonhole pre-phase tests; sim/php_check.py LOG compares a solver21x sim log
+~/venv/bin/python sim/gen_pad.py   # arena-overflow (padded) XOR/PHP sets for solver22; check with sim/pad_check.py
 ```
 
 tb options: `--max-cycles N` (default 10M), `--idle-cap N`, `--load-gap N` (idle

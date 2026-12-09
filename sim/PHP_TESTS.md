@@ -23,3 +23,12 @@ randomly permuted in every file. 140 adversarial files, 45 noisy files, 10 stale
    - the matrix address stays at or below 3871.
    Fragility: the matrix is cleared only during solver CLEAR, which lasts 2*NV = 4096 cycles = MTD.
    A shorter CLEAR would leave stale bits from the previous instance. The s_stale pairs catch that.
+
+## Overflow path (solver22, 2026-12-09): `sim/gen_pad.py` + `sim/pad_check.py`
+Both sets were padded with 12K-25K tautological filler clauses. The fillers have length 4 or 9 and
+are placed before, after, or interleaved with the real clauses. That gives 720 files.
+- solver21: all 720 REJECTED, so every file overflows the arena.
+- solver22: 0 critical (no SAT-labelled file came back UNSAT). The result matched the XOR/PHP
+  reference on all 720 files:
+  - UNSAT on 51 XOR-set files and 104 PHP-set files;
+  - REJECTED on the other 104 UNSAT-labelled files and on all 461 SAT-labelled files.
