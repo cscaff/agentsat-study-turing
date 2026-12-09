@@ -176,7 +176,7 @@ L_0 L_1 POST RS_1
 R_HIST R_HIST1 R_HIST2W R_HIST2 R_THR R_HEADS R_WALK R_W1 R_W2W R_W2 R_COPY R_LNK R_END
 D_0 D_1
 K_0 K_1 F_0 F_0B F_1 F_2 F_3 F_4
-SAT UNSAT GIVEUP REJECT HALT XWAIT
+SAT UNSAT GIVEUP REJECT HALT XWAIT XOVF
 """.split()
 S = type("S", (), {name: i for i, name in enumerate(_STATES)})
 SB = 7
@@ -722,7 +722,10 @@ class Solver(Elaboratable):
                 with m.Elif(start_pend | self.start):
                     m.d.sync += [start_pend.eq(0), dirty.eq(1)]
                     with m.If(ovf):
-                        m.d.sync += [st.eq(S.REJECT), info.eq(INFO_OVERFLOW)]
+                        # v22: the arena overflowed, but the pre-phases saw every clause through the
+                        # load tap; run them, and reject only if neither proves UNSAT
+                        m.d.comb += [xg.go.eq(1), pc.go.eq(1)]
+                        m.d.sync += st.eq(S.XOVF)
                     with m.Elif(empty):
                         m.d.sync += st.eq(S.UNSAT)
                     with m.Else():
@@ -1669,6 +1672,12 @@ class Solver(Elaboratable):
                                      info.eq(Cat(xg.nrows, Const(0, 20 - len(xg.nrows)), Const(1, 1), xg.unsat, pc.unsat))]
                     else:
                         m.d.sync += st.eq(Mux(pre_unsat, S.UNSAT, S.INITQ))
+            with m.Case(S.XOVF):
+                with m.If(xg.done & pc.done):
+                    with m.If(xg.unsat | pc.unsat):
+                        m.d.sync += st.eq(S.UNSAT)
+                    with m.Else():
+                        m.d.sync += [st.eq(S.REJECT), info.eq(INFO_OVERFLOW)]
             with m.Case(S.HALT):
                 m.d.comb += vr.addr.eq(self.model_addr[:VB] + 1)
 
