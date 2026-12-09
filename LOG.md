@@ -68,3 +68,7 @@
 - PAR-2 208.75, chip_share 0.1919, score 248.816; timing_met true (site build 282 s).
 - Leaderboard: Team-Turing rank 1 (248.816), Shannon 259.743, Lovelace 288.91.
 - Decision: keep submission-22 as the final pick; no newer tag unless it passes the same checks.
+
+## 2026-12-09 15:51 UTC — pre-deadline
+- Final tag: submission-22 @7863ad8 (solver23). Alpha leaderboard: Team-Turing rank 1 (35 solved, 248.816, 0 wrong); Shannon 259.743; Lovelace 288.91.
+- Budget $339.36 / $500 used. No further tags.
