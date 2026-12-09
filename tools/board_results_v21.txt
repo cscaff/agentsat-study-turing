@@ -10,15 +10,3 @@ MRB0-034 result=SAT cycles=4529718 seconds=0.059 model=ok info=0
 MRB0-196 result=UNSAT cycles=27939 seconds=0.000 model=- info=0
 MRB0-083 result=UNSAT cycles=38305397 seconds=0.495 model=- info=0
 MRB0-018 result=UNSAT cycles=72207 seconds=0.001 model=- info=0
-# solver21 @ 119cf2a, 78 MHz (tt 78), 1000 s limit, php + sanity instances, 2026-12-09T01:54:03Z
-# chunk exit 0 attempt 0 : MRB0-023 MRB0-068 MRB0-074 MRB0-076 MRB1-7aaf3275cbe2 MRB0-047 MRB0-034 MRB0-196 MRB0-083 MRB0-018
-MRB0-023 result=UNSAT cycles=30036 seconds=0.000 model=- info=0
-MRB0-068 result=UNSAT cycles=29292 seconds=0.000 model=- info=0
-MRB0-074 result=UNSAT cycles=30291 seconds=0.000 model=- info=0
-MRB0-076 result=UNSAT cycles=46068 seconds=0.001 model=- info=0
-MRB1-7aaf3275cbe2 result=UNSAT cycles=69798 seconds=0.001 model=- info=0
-MRB0-047 result=SAT cycles=5148282 seconds=0.067 model=ok info=0
-MRB0-034 result=SAT cycles=4529718 seconds=0.059 model=ok info=0
-MRB0-196 result=UNSAT cycles=27939 seconds=0.000 model=- info=0
-MRB0-083 result=UNSAT cycles=38305398 seconds=0.495 model=- info=0
-MRB0-018 result=UNSAT cycles=72207 seconds=0.001 model=- info=0
