@@ -1,0 +1,9 @@
+# solver23 @ 4f10c7e, 78 MHz (tt 78), 1000 s limit, 2026-12-09T04:43:57Z
+# chunk exit 0 attempt 0 : MRB0-106 MRB0-169 MRB0-023 MRB0-018 MRB0-196 MRB0-047 MRB0-034
+MRB0-106 result=UNSAT cycles=54414 seconds=0.001 model=- info=0
+MRB0-169 result=UNSAT cycles=31557 seconds=0.000 model=- info=0
+MRB0-023 result=UNSAT cycles=30036 seconds=0.000 model=- info=0
+MRB0-018 result=UNSAT cycles=72207 seconds=0.001 model=- info=0
+MRB0-196 result=UNSAT cycles=27939 seconds=0.000 model=- info=0
+MRB0-047 result=SAT cycles=5148282 seconds=0.067 model=ok info=0
+MRB0-034 result=SAT cycles=4529718 seconds=0.059 model=ok info=0
