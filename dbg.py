@@ -252,3 +252,11 @@ class Solver21T(solver21.Solver):
     arena_limit = 6000
     reduce_first = 100
     slice_bits = 7
+
+import solver23
+class Solver23T(solver23.Solver):
+    resc_at = 3
+    resc_shift = 2
+    arena_limit = 6000
+    reduce_first = 100
+    slice_bits = 7
