@@ -56,3 +56,9 @@
   (The 119cf2a full-run results are in tools/board_results_v21b.txt; tools/board_results_v21.txt holds only the b72e324 run.)
 - 2026-12-09 03:25 UTC — submission-20 result (entry 45, solver21 @119cf2a): timing met, 32/70 (18 SAT + 14 UNSAT), PAR-2 223.975, share 0.1922 (site BRAM 109, LUT 14778, FF 5677), score 267.012, 0 wrong. Shannon: 32 solved, PAR-2 223.574, share 0.162, 259.743. The +5 PHP UNSATs landed. 151 (SLS k=6 family) went from SAT 13.8 s to a 200 s timeout: the pre-phase length shifts the search start, and 151's time is luck-dominated (v17 514 s, v18 784 s, v19 14 s). Next: solver22 (overflow → pre-phases, +169) for submission-21 after 04:54; rule E (106) from evsids as solver23.
 - 2026-12-09 04:44 UTC — Mistake: I pushed tag submission-21 (7863ad8, solver23) at 04:44, 10 minutes before the 3-hour window (04:54:22). The site rejected it ("next entry opens at 04:54 UTC"); no entry was created. I'm leaving the rejected tag in place (no history rewrite) and re-tagging the same commit as submission-22 after 04:54:22.
+- 2026-12-09 04:57 UTC — submission-22 (entry 47, 7863ad8): solver23 = solver22 (pre-phases also on arena overflow, +169) + phpcheck2 rule E (exactly-one parity, +106). Checks:
+  - model's independent rule-E reference and 224-file E set (incl. overflow padding), plus the PHP and XOR sets: 0 critical, 0 disagreements.
+  - model's 720 padded overflow files on solver22: 0 UNSAT on SAT.
+  - Board solver23x on 70: only 106 and 169 changed (both UNSAT), nothing else.
+  - Board full solver23 on 7: all as expected.
+  - amd64 P&R at 78: 84.40 MHz, timing met.
