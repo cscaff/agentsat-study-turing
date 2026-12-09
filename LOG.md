@@ -53,3 +53,4 @@
   - Board full run at b72e324 (pre-trim): 10/10 as expected. The 119cf2a full run is in progress.
   Fallbacks: b72e324 (board-checked), solver20 (submission-19, board-checked).
 - 2026-12-09 02:05 UTC — Board full run at 119cf2a (submission-20 content): 10/10 as expected. 5 php UNSAT ≤ 0.001 s; the higher cycle counts than b72e324 come from the row-by-row adjacency in the area trim, as expected. 047/034 SAT ok, 196/018/083 UNSAT, identical to v20. submission-20 is board-checked.
+  (The 119cf2a full-run results are in tools/board_results_v21b.txt; tools/board_results_v21.txt holds only the b72e324 run.)
