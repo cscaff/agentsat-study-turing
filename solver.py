@@ -117,6 +117,7 @@ from amaranth import Array, Cat, Const, Elaboratable, Module, Mux, Signal, signe
 from amaranth.lib.memory import Memory
 
 from xorgauss import XorGauss
+from phpcheck import PhpCheck
 
 VB = 11                 # variable index bits
 MAXV = (1 << VB) - 1    # 2047
@@ -282,6 +283,8 @@ class Solver(Elaboratable):
         st = Signal(SB, init=S.CLEAR)
         m.submodules.xg = xg = XorGauss()
         self.xg = xg
+        m.submodules.pc = pc = PhpCheck()      # v21: pigeonhole pre-phase
+        self.pc = pc
         dirty = Signal()
         start_pend = Signal()
         nvars = Signal(VB)
@@ -651,6 +654,8 @@ class Solver(Elaboratable):
 
         m.d.comb += [xg.clear.eq(st == S.CLEAR), xg.ld_valid.eq(self.load_valid & (st == S.IDLE)),
                      xg.ld_data.eq(self.load_data), xg.nvars.eq(self.nvars)]
+        m.d.comb += [pc.clear.eq(st == S.CLEAR), pc.ld_valid.eq(self.load_valid & (st == S.IDLE)),
+                     pc.ld_data.eq(self.load_data), pc.nvars.eq(self.nvars)]
 
         with m.Switch(st):
             # ---------------- clear ----------------
@@ -716,7 +721,7 @@ class Solver(Elaboratable):
                     with m.Elif(empty):
                         m.d.sync += st.eq(S.UNSAT)
                     with m.Else():
-                        m.d.comb += xg.go.eq(1)
+                        m.d.comb += [xg.go.eq(1), pc.go.eq(1)]
                         m.d.sync += [
                             st.eq(S.XWAIT), iq.eq(1), free.eq(ld_c), orig_end.eq(ld_c),
                             trail_len.eq(0), ui.eq(0), dl.eq(0), qhead.eq(0),
@@ -1650,11 +1655,15 @@ class Solver(Elaboratable):
                 m.d.sync += st.eq(S.HALT)
             with m.Case(S.XWAIT):
                 # v20: XOR / Gaussian-elimination pre-phase (xorgauss.py)
-                with m.If(xg.done):
-                    if self.dbg_xor_only:   # debug only: stop after the XOR phase, info = 0x100000 | rows
-                        m.d.sync += [st.eq(Mux(xg.unsat, S.UNSAT, S.GIVEUP)), info.eq(0x100000 | xg.nrows)]
+                # v21: also the pigeonhole pre-phase (phpcheck.py); UNSAT if either proves it
+                with m.If(xg.done & pc.done):
+                    pre_unsat = xg.unsat | pc.unsat
+                    if self.dbg_xor_only:   # debug only: stop after the pre-phases,
+                        # info = 0x100000 | rows | 0x200000 (xor unsat) | 0x400000 (php unsat)
+                        m.d.sync += [st.eq(Mux(pre_unsat, S.UNSAT, S.GIVEUP)),
+                                     info.eq(Cat(xg.nrows, Const(0, 20 - len(xg.nrows)), Const(1, 1), xg.unsat, pc.unsat))]
                     else:
-                        m.d.sync += st.eq(Mux(xg.unsat, S.UNSAT, S.INITQ))
+                        m.d.sync += st.eq(Mux(pre_unsat, S.UNSAT, S.INITQ))
             with m.Case(S.HALT):
                 m.d.comb += vr.addr.eq(self.model_addr[:VB] + 1)
 
